@@ -1178,6 +1178,16 @@ td.heat.none {
   margin: 4px 0;
 }
 
+button.link {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
 .panel .steps button.link {
   display: block;
   width: 100%;
@@ -1193,16 +1203,6 @@ td.heat.none {
 
 .panel .step-note {
   font-size: 14px;
-}
-
-button.link {
-  border: 0;
-  background: none;
-  padding: 0;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-  font: inherit;
 }
 
 .banner {

@@ -1,14 +1,24 @@
-## Brief
+## Summary
 
-Link:
+<!-- What changes and why, in two or three sentences. -->
 
-## Architecture
+## Risk
 
-Approved: y/n
+<!-- Tier and reason. The pr-policy check computes the tier from .agentkit/pr.json; low risk auto-merges, high risk needs a human approval. -->
 
-## Gate results
+## Brief and design
 
-- `verbs/check`:
-- `verbs/contract`:
+<!-- Brief and approved design, or "trivial change". -->
 
-## Deferred
+## Tests and gates
+
+<!-- Last line of verbs/check and verbs/contract; tests added. -->
+
+## Visuals
+
+<!-- Before and after images when UI files changed: `agentkit pr assets <file>... --pr N`. Otherwise "n/a". -->
+
+## Review
+
+<!-- Findings from the review subagent and how each blocking one was resolved. Keep the record below; the review workflow fills it in. -->
+<!-- agentkit-review {"version":1,"base":"","head":"","findings":[]} -->

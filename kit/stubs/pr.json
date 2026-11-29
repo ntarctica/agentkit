@@ -1,0 +1,29 @@
+{
+  "risk": {
+    "high": [
+      ".github/**",
+      ".githooks/**",
+      ".agentkit/**",
+      ".claude/**",
+      "AGENTS.md",
+      "CLAUDE.md",
+      "verbs/**",
+      "mise.toml",
+      "package.json",
+      "package-lock.json",
+      "pnpm-lock.yaml",
+      "yarn.lock",
+      "Cargo.toml",
+      "Cargo.lock",
+      "**/migrations/**",
+      "**/auth/**",
+      "Dockerfile",
+      "**/Dockerfile",
+      "infra/**",
+      "terraform/**"
+    ],
+    "maxLowLines": 400,
+    "maxLowFiles": 25
+  },
+  "ui": []
+}

@@ -3,19 +3,30 @@ name: agentkit
 
 on:
   push:
+    branches: [main]
   pull_request:
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
+  pull_request_review:
+    types: [submitted, dismissed]
 
 permissions:
   contents: read
 
 jobs:
   gate:
+    # Runs on every PR event. A skipped run would count as passing and could replace a failed one on the same commit.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2
       - name: verify managed files
-        run: mise x node@lts -- npx -y github:ntarctica/agentkit{{kit.ref}} verify
+        run: |
+          # agentkit checks itself with its own checkout; other projects use the pinned release.
+          if [ -f bin/agentkit.js ] && grep -q '"name": "agentkit"' package.json 2>/dev/null; then
+            node bin/agentkit.js verify
+          else
+            mise x node@lts -- npx -y github:ntarctica/agentkit{{kit.ref}} verify
+          fi
       - name: dependency policy
         run: |
           if [ -f package.json ] || [ -f Cargo.toml ]; then
@@ -58,3 +69,25 @@ jobs:
             [ -f "$f" ] && files="$files $f"
           done
           mise x vale@latest -- vale $files
+
+  pr-policy:
+    if: github.event_name == 'pull_request' || github.event_name == 'pull_request_review'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      # The base branch, not the PR: the PR must not supply the rules (.agentkit/pr.json) or the code that judge it.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+      - uses: jdx/mise-action@v2
+      - name: pr-policy
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ -f bin/agentkit.js ] && grep -q '"name": "agentkit"' package.json 2>/dev/null; then
+            node bin/agentkit.js pr-policy
+          else
+            mise x node@lts -- npx -y github:ntarctica/agentkit{{kit.ref}} pr-policy
+          fi

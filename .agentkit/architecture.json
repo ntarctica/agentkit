@@ -3,101 +3,634 @@
   "name": "agentkit",
   "summary": "Syncs an agent harness into projects, enforces dependency policy, runs agent evals in containers, and shows it all in a local web UI.",
   "parts": [
-    { "id": "developer", "name": "You", "kind": "human", "summary": "Write briefs, approve designs and tests, review system maps and eval results." },
-    { "id": "coding-agent", "name": "Coding agent", "kind": "agent", "summary": "Claude Code working in a project, following AGENTS.md and the workflow skills.", "tech": "Claude Code" },
-    { "id": "cli", "name": "agentkit CLI", "kind": "app", "summary": "init, sync, verify, status, ui and eval commands.", "tech": "Node", "paths": ["src/cli.ts", "bin/**"] },
-    { "id": "web-ui", "name": "Web UI", "kind": "app", "summary": "Projects, eval runs and system maps in the browser.", "tech": "static JS, SVG", "paths": ["ui/**"] },
-    { "id": "ui-server", "name": "UI server", "kind": "service", "summary": "Local HTTP API and event stream behind the web UI.", "tech": "node:http", "paths": ["src/ui/**"] },
-    { "id": "sync-engine", "name": "Sync engine", "kind": "service", "summary": "Renders the kit into projects, tracks managed files in a lock, reports drift. Owns the shared module contracts.", "paths": ["src/core/**", "src/paths.ts", "src/types.ts"] },
-    { "id": "arch-model", "name": "Architecture model", "kind": "service", "summary": "Validates system maps, diffs versions, finds drift, builds the timeline from git.", "paths": ["src/arch/**"] },
-    { "id": "kit", "name": "Kit payload", "kind": "store", "summary": "Templates rendered into every project: AGENTS.md, workflows, hooks, CI, settings, stubs.", "tech": "templates", "paths": ["kit/**"] },
-    { "id": "dep-guard", "name": "Dependency guard", "kind": "service", "summary": "deps.ts, copied into each project: allowlist check, vulnerability and release-age audit, PreToolUse guard for npm and Cargo.", "tech": "Node, no dependencies", "paths": ["kit/bin/**"] },
-    { "id": "gates", "name": "Gates", "kind": "job", "summary": "Git hooks, the stop hook and CI call the project's verbs and the dependency check.", "paths": ["verbs/**"] },
-    { "id": "eval-runner", "name": "Eval runner", "kind": "service", "summary": "Mines tasks from commits, runs agent trials per harness config, grades them, computes statistics and dependency metrics.", "paths": ["src/eval/index.ts", "src/eval/agents.ts", "src/eval/metrics.ts", "src/eval/stats.ts", "evals/**"] },
-    { "id": "sandbox", "name": "Container sandbox", "kind": "service", "summary": "Runs setup, agent and grader in separate containers: setup with network, agent behind the proxy, grader offline.", "tech": "Docker API", "paths": ["src/eval/sandbox.ts", "sandbox/**"] },
-    { "id": "registry-proxy", "name": "Registry proxy", "kind": "service", "summary": "Per-trial npm and crates.io proxy that logs every package lookup; tunnels only the model API.", "paths": ["src/eval/proxy.ts"] },
-    { "id": "projects", "name": "Your projects", "kind": "store", "summary": "Git repositories under ~/src: code, managed harness files, deps.json, architecture.json." },
-    { "id": "container-runtime", "name": "Container runtime", "kind": "external", "summary": "Docker-compatible runtime for eval trials.", "tech": "Colima" },
-    { "id": "model-api", "name": "Model API", "kind": "external", "summary": "Anthropic API used by the coding agent.", "tech": "api.anthropic.com" },
-    { "id": "package-registries", "name": "Package registries", "kind": "external", "summary": "npm and crates.io: packages, publish times, yank status.", "tech": "npm, crates.io" },
-    { "id": "osv", "name": "OSV", "kind": "external", "summary": "Open vulnerability database for npm and crates.io.", "tech": "api.osv.dev" },
-    { "id": "github-ci", "name": "GitHub Actions", "kind": "external", "summary": "Runs the gates on every push and pull request." }
+    {
+      "id": "developer",
+      "name": "You",
+      "kind": "human",
+      "summary": "Write briefs, approve designs and tests, review system maps and eval results."
+    },
+    {
+      "id": "coding-agent",
+      "name": "Coding agent",
+      "kind": "agent",
+      "summary": "Claude Code working in a project, following AGENTS.md and the workflow skills.",
+      "tech": "Claude Code"
+    },
+    {
+      "id": "cli",
+      "name": "agentkit CLI",
+      "kind": "app",
+      "summary": "init, sync, verify, status, ui and eval commands.",
+      "tech": "Node",
+      "paths": [
+        "src/cli.ts",
+        "bin/**"
+      ]
+    },
+    {
+      "id": "web-ui",
+      "name": "Web UI",
+      "kind": "app",
+      "summary": "Projects, eval runs and system maps in the browser.",
+      "tech": "static JS, SVG",
+      "paths": [
+        "ui/**"
+      ]
+    },
+    {
+      "id": "ui-server",
+      "name": "UI server",
+      "kind": "service",
+      "summary": "Local HTTP API and event stream behind the web UI.",
+      "tech": "node:http",
+      "paths": [
+        "src/ui/**"
+      ]
+    },
+    {
+      "id": "sync-engine",
+      "name": "Sync engine",
+      "kind": "service",
+      "summary": "Renders the kit into projects, tracks managed files in a lock, reports drift. Owns the shared module contracts.",
+      "paths": [
+        "src/core/**",
+        "src/paths.ts",
+        "src/types.ts"
+      ]
+    },
+    {
+      "id": "arch-model",
+      "name": "Architecture model",
+      "kind": "service",
+      "summary": "Validates system maps, diffs versions, finds drift, builds the timeline from git.",
+      "paths": [
+        "src/arch/**"
+      ]
+    },
+    {
+      "id": "kit",
+      "name": "Kit payload",
+      "kind": "store",
+      "summary": "Templates rendered into every project: AGENTS.md, workflows, hooks, CI, settings, stubs.",
+      "tech": "templates",
+      "paths": [
+        "kit/**"
+      ]
+    },
+    {
+      "id": "dep-guard",
+      "name": "Dependency guard",
+      "kind": "service",
+      "summary": "deps.ts, copied into each project: allowlist check, vulnerability and release-age audit, PreToolUse guard for npm and Cargo.",
+      "tech": "Node, no dependencies",
+      "paths": [
+        "kit/bin/**"
+      ]
+    },
+    {
+      "id": "gates",
+      "name": "Gates",
+      "kind": "job",
+      "summary": "Git hooks, the Claude stop hook and CI call the project verbs and the dependency check.",
+      "paths": [
+        "verbs/**"
+      ]
+    },
+    {
+      "id": "eval-runner",
+      "name": "Eval runner",
+      "kind": "service",
+      "summary": "Mines tasks from commits, runs agent trials per harness config, grades them, computes statistics and dependency metrics.",
+      "paths": [
+        "src/eval/index.ts",
+        "src/eval/agents.ts",
+        "src/eval/metrics.ts",
+        "src/eval/stats.ts",
+        "evals/**"
+      ]
+    },
+    {
+      "id": "sandbox",
+      "name": "Container sandbox",
+      "kind": "service",
+      "summary": "Runs setup, agent and grader in separate containers: setup with network, agent behind the proxy, grader offline.",
+      "tech": "Docker API",
+      "paths": [
+        "src/eval/sandbox.ts",
+        "sandbox/**"
+      ]
+    },
+    {
+      "id": "registry-proxy",
+      "name": "Registry proxy",
+      "kind": "service",
+      "summary": "Per-trial npm and crates.io proxy that logs every package lookup; tunnels only the model API.",
+      "paths": [
+        "src/eval/proxy.ts"
+      ]
+    },
+    {
+      "id": "reviewer",
+      "name": "Review subagent",
+      "kind": "agent",
+      "summary": "Fresh-context subagent: reviews the diff against the brief, verifies each finding, rechecks fixes once."
+    },
+    {
+      "id": "pr-tools",
+      "name": "PR tooling",
+      "kind": "service",
+      "summary": "GitHub App tokens, PR create and update, visual uploads to pr-assets, ruleset setup.",
+      "paths": [
+        "src/github/**"
+      ]
+    },
+    {
+      "id": "pr-policy",
+      "name": "PR policy check",
+      "kind": "job",
+      "summary": "Required CI check: risk tier from rules, naming, template, review record, visuals, human approval for high risk.",
+      "paths": [
+        "src/github/policy.ts"
+      ]
+    },
+    {
+      "id": "projects",
+      "name": "Your projects",
+      "kind": "store",
+      "summary": "Git repositories under ~/src: code, managed harness files, deps.json, architecture.json."
+    },
+    {
+      "id": "container-runtime",
+      "name": "Container runtime",
+      "kind": "external",
+      "summary": "Docker-compatible runtime for eval trials.",
+      "tech": "Colima"
+    },
+    {
+      "id": "model-api",
+      "name": "Model API",
+      "kind": "external",
+      "summary": "Anthropic API used by the coding agent.",
+      "tech": "api.anthropic.com"
+    },
+    {
+      "id": "package-registries",
+      "name": "Package registries",
+      "kind": "external",
+      "summary": "npm and crates.io: packages, publish times, yank status.",
+      "tech": "npm, crates.io"
+    },
+    {
+      "id": "osv",
+      "name": "OSV",
+      "kind": "external",
+      "summary": "Open vulnerability database for npm and crates.io.",
+      "tech": "api.osv.dev"
+    },
+    {
+      "id": "github-ci",
+      "name": "GitHub",
+      "kind": "external",
+      "summary": "Repositories, pull requests, rulesets, auto-merge and Actions CI."
+    }
   ],
   "links": [
-    { "id": "dev-cli", "from": "developer", "to": "cli", "kind": "calls", "summary": "Runs init, sync and eval." },
-    { "id": "dev-ui", "from": "developer", "to": "web-ui", "kind": "calls", "summary": "Reviews projects, eval results and system maps." },
-    { "id": "dev-agent", "from": "developer", "to": "coding-agent", "kind": "hands-off", "summary": "Briefs, approvals and reviews." },
-    { "id": "ui-server", "from": "web-ui", "to": "ui-server", "kind": "calls", "summary": "HTTP API and event stream." },
-    { "id": "cli-server", "from": "cli", "to": "ui-server", "kind": "calls", "summary": "agentkit ui starts the server." },
-    { "id": "cli-sync", "from": "cli", "to": "sync-engine", "kind": "calls", "summary": "init, sync, verify, status." },
-    { "id": "cli-evals", "from": "cli", "to": "eval-runner", "kind": "calls", "summary": "eval mine, run, report." },
-    { "id": "server-sync", "from": "ui-server", "to": "sync-engine", "kind": "calls", "summary": "Project status and sync." },
-    { "id": "server-evals", "from": "ui-server", "to": "eval-runner", "kind": "calls", "summary": "Starts runs, loads reports." },
-    { "id": "server-arch", "from": "ui-server", "to": "arch-model", "kind": "calls", "summary": "Maps, proposals, history, drift." },
-    { "id": "sync-kit", "from": "sync-engine", "to": "kit", "kind": "reads", "summary": "Renders managed files from the kit." },
-    { "id": "sync-projects", "from": "sync-engine", "to": "projects", "kind": "writes", "summary": "Managed files, lock and hooks." },
-    { "id": "sync-guard", "from": "sync-engine", "to": "dep-guard", "kind": "calls", "summary": "Seeds deps.json on init." },
-    { "id": "arch-projects", "from": "arch-model", "to": "projects", "kind": "reads", "summary": "architecture.json, files and git history." },
-    { "id": "agent-projects", "from": "coding-agent", "to": "projects", "kind": "writes", "summary": "Code, tests, proposed maps." },
-    { "id": "agent-guard", "from": "coding-agent", "to": "dep-guard", "kind": "calls", "summary": "PreToolUse hook checks installs and manifest edits." },
-    { "id": "agent-model", "from": "coding-agent", "to": "model-api", "kind": "calls", "summary": "Model inference." },
-    { "id": "gates-guard", "from": "gates", "to": "dep-guard", "kind": "calls", "summary": "deps.ts check on commit and stop; audit on push and CI." },
-    { "id": "ci-gates", "from": "github-ci", "to": "gates", "kind": "calls", "summary": "Runs the verbs and checks on every push." },
-    { "id": "guard-osv", "from": "dep-guard", "to": "osv", "kind": "reads", "summary": "Known advisories for locked packages." },
-    { "id": "guard-registries", "from": "dep-guard", "to": "package-registries", "kind": "reads", "summary": "Publish times and yank status." },
-    { "id": "evals-projects", "from": "eval-runner", "to": "projects", "kind": "reads", "summary": "Mines tasks from commits." },
-    { "id": "evals-sandbox", "from": "eval-runner", "to": "sandbox", "kind": "calls", "summary": "Runs each trial's setup, agent and grader." },
-    { "id": "evals-agent", "from": "eval-runner", "to": "coding-agent", "kind": "calls", "summary": "Starts the agent CLI for a trial." },
-    { "id": "sandbox-runtime", "from": "sandbox", "to": "container-runtime", "kind": "calls", "summary": "Images, networks, volumes, containers." },
-    { "id": "sandbox-proxy", "from": "sandbox", "to": "registry-proxy", "kind": "calls", "summary": "Starts one proxy per run." },
-    { "id": "agent-proxy", "from": "coding-agent", "to": "registry-proxy", "kind": "calls", "summary": "Package installs during an eval trial." },
-    { "id": "proxy-registries", "from": "registry-proxy", "to": "package-registries", "kind": "reads", "summary": "Forwards and logs lookups; 404s mark nonexistent packages." },
-    { "id": "proxy-model", "from": "registry-proxy", "to": "model-api", "kind": "calls", "summary": "Tunnels model traffic; everything else is refused." }
+    {
+      "id": "dev-cli",
+      "from": "developer",
+      "to": "cli",
+      "kind": "calls",
+      "summary": "Runs init, sync and eval."
+    },
+    {
+      "id": "dev-ui",
+      "from": "developer",
+      "to": "web-ui",
+      "kind": "calls",
+      "summary": "Reviews projects, eval results and system maps."
+    },
+    {
+      "id": "dev-agent",
+      "from": "developer",
+      "to": "coding-agent",
+      "kind": "hands-off",
+      "summary": "Briefs, approvals and reviews."
+    },
+    {
+      "id": "ui-server",
+      "from": "web-ui",
+      "to": "ui-server",
+      "kind": "calls",
+      "summary": "HTTP API and event stream."
+    },
+    {
+      "id": "cli-server",
+      "from": "cli",
+      "to": "ui-server",
+      "kind": "calls",
+      "summary": "agentkit ui starts the server."
+    },
+    {
+      "id": "cli-sync",
+      "from": "cli",
+      "to": "sync-engine",
+      "kind": "calls",
+      "summary": "init, sync, verify, status."
+    },
+    {
+      "id": "cli-evals",
+      "from": "cli",
+      "to": "eval-runner",
+      "kind": "calls",
+      "summary": "eval mine, run, report."
+    },
+    {
+      "id": "server-sync",
+      "from": "ui-server",
+      "to": "sync-engine",
+      "kind": "calls",
+      "summary": "Project status and sync."
+    },
+    {
+      "id": "server-evals",
+      "from": "ui-server",
+      "to": "eval-runner",
+      "kind": "calls",
+      "summary": "Starts runs, loads reports."
+    },
+    {
+      "id": "server-arch",
+      "from": "ui-server",
+      "to": "arch-model",
+      "kind": "calls",
+      "summary": "Maps, proposals, history, drift."
+    },
+    {
+      "id": "sync-kit",
+      "from": "sync-engine",
+      "to": "kit",
+      "kind": "reads",
+      "summary": "Renders managed files from the kit."
+    },
+    {
+      "id": "sync-projects",
+      "from": "sync-engine",
+      "to": "projects",
+      "kind": "writes",
+      "summary": "Managed files, lock and hooks."
+    },
+    {
+      "id": "sync-guard",
+      "from": "sync-engine",
+      "to": "dep-guard",
+      "kind": "calls",
+      "summary": "Seeds deps.json on init."
+    },
+    {
+      "id": "sync-arch",
+      "from": "sync-engine",
+      "to": "arch-model",
+      "kind": "calls",
+      "summary": "Project status includes the map summary and drift counts."
+    },
+    {
+      "id": "arch-projects",
+      "from": "arch-model",
+      "to": "projects",
+      "kind": "reads",
+      "summary": "architecture.json, files and git history."
+    },
+    {
+      "id": "agent-projects",
+      "from": "coding-agent",
+      "to": "projects",
+      "kind": "writes",
+      "summary": "Code, tests, proposed maps."
+    },
+    {
+      "id": "agent-guard",
+      "from": "coding-agent",
+      "to": "dep-guard",
+      "kind": "calls",
+      "summary": "PreToolUse hook checks installs and manifest edits."
+    },
+    {
+      "id": "agent-model",
+      "from": "coding-agent",
+      "to": "model-api",
+      "kind": "calls",
+      "summary": "Model inference."
+    },
+    {
+      "id": "agent-gates",
+      "from": "coding-agent",
+      "to": "gates",
+      "kind": "calls",
+      "summary": "The stop hook runs the checks before the agent may finish."
+    },
+    {
+      "id": "gates-guard",
+      "from": "gates",
+      "to": "dep-guard",
+      "kind": "calls",
+      "summary": "deps.ts check on commit and stop; audit on push and CI."
+    },
+    {
+      "id": "ci-gates",
+      "from": "github-ci",
+      "to": "gates",
+      "kind": "calls",
+      "summary": "Runs the verbs and checks on every push."
+    },
+    {
+      "id": "ci-verify",
+      "from": "github-ci",
+      "to": "sync-engine",
+      "kind": "calls",
+      "summary": "agentkit verify fails CI when managed files drift."
+    },
+    {
+      "id": "guard-osv",
+      "from": "dep-guard",
+      "to": "osv",
+      "kind": "reads",
+      "summary": "Known advisories for locked packages."
+    },
+    {
+      "id": "guard-registries",
+      "from": "dep-guard",
+      "to": "package-registries",
+      "kind": "reads",
+      "summary": "Publish times and yank status."
+    },
+    {
+      "id": "evals-projects",
+      "from": "eval-runner",
+      "to": "projects",
+      "kind": "reads",
+      "summary": "Mines tasks from commits."
+    },
+    {
+      "id": "evals-sandbox",
+      "from": "eval-runner",
+      "to": "sandbox",
+      "kind": "calls",
+      "summary": "Runs each trial's setup, agent and grader."
+    },
+    {
+      "id": "evals-agent",
+      "from": "eval-runner",
+      "to": "coding-agent",
+      "kind": "calls",
+      "summary": "Starts the agent CLI for a trial."
+    },
+    {
+      "id": "evals-sync",
+      "from": "eval-runner",
+      "to": "sync-engine",
+      "kind": "calls",
+      "summary": "Installs the harness config under test into each trial repo."
+    },
+    {
+      "id": "evals-guard",
+      "from": "eval-runner",
+      "to": "dep-guard",
+      "kind": "calls",
+      "summary": "deps.ts list reads manifests before and after the agent for dependency metrics."
+    },
+    {
+      "id": "sandbox-runtime",
+      "from": "sandbox",
+      "to": "container-runtime",
+      "kind": "calls",
+      "summary": "Images, networks, volumes, containers."
+    },
+    {
+      "id": "sandbox-proxy",
+      "from": "sandbox",
+      "to": "registry-proxy",
+      "kind": "calls",
+      "summary": "Starts one proxy per run."
+    },
+    {
+      "id": "agent-proxy",
+      "from": "coding-agent",
+      "to": "registry-proxy",
+      "kind": "calls",
+      "summary": "Package installs during an eval trial."
+    },
+    {
+      "id": "proxy-registries",
+      "from": "registry-proxy",
+      "to": "package-registries",
+      "kind": "reads",
+      "summary": "Forwards and logs lookups; 404s mark nonexistent packages."
+    },
+    {
+      "id": "proxy-model",
+      "from": "registry-proxy",
+      "to": "model-api",
+      "kind": "calls",
+      "summary": "Tunnels model traffic; everything else is refused."
+    },
+    {
+      "id": "cli-pr",
+      "from": "cli",
+      "to": "pr-tools",
+      "kind": "calls",
+      "summary": "agentkit pr and agentkit github setup."
+    },
+    {
+      "id": "agent-reviewer",
+      "from": "coding-agent",
+      "to": "reviewer",
+      "kind": "hands-off",
+      "summary": "Diff and brief for an independent review."
+    },
+    {
+      "id": "reviewer-agent",
+      "from": "reviewer",
+      "to": "coding-agent",
+      "kind": "hands-off",
+      "summary": "Verified findings; one recheck of fixes."
+    },
+    {
+      "id": "agent-pr",
+      "from": "coding-agent",
+      "to": "pr-tools",
+      "kind": "calls",
+      "summary": "Opens PRs, records the review and uploads visuals as the bot."
+    },
+    {
+      "id": "pr-github",
+      "from": "pr-tools",
+      "to": "github-ci",
+      "kind": "calls",
+      "summary": "REST and GraphQL as the GitHub App; auto-merge for low risk."
+    },
+    {
+      "id": "github-policy",
+      "from": "github-ci",
+      "to": "pr-policy",
+      "kind": "calls",
+      "summary": "Runs pr-policy on every PR event and review."
+    },
+    {
+      "id": "policy-github",
+      "from": "pr-policy",
+      "to": "github-ci",
+      "kind": "reads",
+      "summary": "Changed files, title, body, labels and reviews."
+    },
+    {
+      "id": "dev-github",
+      "from": "developer",
+      "to": "github-ci",
+      "kind": "hands-off",
+      "summary": "Approves and merges high-risk PRs."
+    }
   ],
   "flows": [
     {
       "id": "blocked-install",
       "name": "An agent tries to add an unapproved package",
       "steps": [
-        { "ref": "dev-agent", "note": "You ask the agent for a feature." },
-        { "ref": "agent-guard", "note": "The agent runs npm install or cargo add; the PreToolUse hook asks deps.ts first." },
-        { "ref": "dep-guard", "note": "The package is not in deps.json, so the command is denied and the agent has to ask you." },
-        { "ref": "gates-guard", "note": "If it got in another way, pre-commit and the stop hook run deps.ts check and block it." },
-        { "ref": "guard-osv", "note": "On push and in CI, the audit checks every locked package for known vulnerabilities." }
+        {
+          "ref": "dev-agent",
+          "note": "You ask the agent for a feature."
+        },
+        {
+          "ref": "agent-guard",
+          "note": "The agent runs npm install or cargo add; the PreToolUse hook asks deps.ts first."
+        },
+        {
+          "ref": "dep-guard",
+          "note": "The package is not in deps.json, so the command is denied and the agent has to ask you."
+        },
+        {
+          "ref": "agent-gates",
+          "note": "If it got in another way, the stop hook and pre-commit run deps.ts check and block it."
+        },
+        {
+          "ref": "guard-osv",
+          "note": "On push and in CI, the audit checks every locked package for known vulnerabilities."
+        }
       ]
     },
     {
       "id": "eval-trial",
       "name": "An eval trial in a container",
       "steps": [
-        { "ref": "dev-cli", "note": "You start agentkit eval run, for example with --suite deps." },
-        { "ref": "cli-evals", "note": "The runner builds a fresh repo per trial and applies the harness config." },
-        { "ref": "evals-sandbox", "note": "Setup runs in a container with network: toolchains and dependencies." },
-        { "ref": "sandbox-proxy", "note": "The agent container sits on an internal network that reaches only the proxy." },
-        { "ref": "evals-agent", "note": "The agent works on the task." },
-        { "ref": "agent-proxy", "note": "Its package lookups go through the proxy, which logs them per trial." },
-        { "ref": "proxy-registries", "note": "Names the registry does not know are recorded as nonexistent packages." },
-        { "ref": "eval-runner", "note": "The grader runs offline; the record gets pass or fail plus dependency metrics." }
+        {
+          "ref": "dev-cli",
+          "note": "You start agentkit eval run, for example with --suite deps."
+        },
+        {
+          "ref": "evals-sync",
+          "note": "The runner builds a fresh repo per trial and installs the harness config under test."
+        },
+        {
+          "ref": "evals-sandbox",
+          "note": "Setup runs in a container with network: toolchains and dependencies."
+        },
+        {
+          "ref": "sandbox-proxy",
+          "note": "The agent container sits on an internal network that reaches only the proxy."
+        },
+        {
+          "ref": "evals-agent",
+          "note": "The agent works on the task."
+        },
+        {
+          "ref": "agent-proxy",
+          "note": "Its package lookups go through the proxy, which logs them per trial."
+        },
+        {
+          "ref": "proxy-registries",
+          "note": "Names the registry does not know are recorded as nonexistent packages."
+        },
+        {
+          "ref": "evals-guard",
+          "note": "After the agent stops, deps.ts compares the manifests to count added and unlisted dependencies."
+        },
+        {
+          "ref": "eval-runner",
+          "note": "The grader runs offline; the record gets pass or fail plus dependency metrics."
+        }
       ]
     },
     {
       "id": "design-review",
       "name": "Reviewing a design change",
       "steps": [
-        { "ref": "dev-agent", "note": "You approve a brief; the agent proposes a design." },
-        { "ref": "agent-projects", "note": "The agent writes architecture.proposed.json next to the current map." },
-        { "ref": "dev-ui", "note": "You open the project's architecture page." },
-        { "ref": "server-arch", "note": "The server diffs the proposal against the current map." },
-        { "ref": "arch-projects", "note": "On approval the proposal replaces the map and is committed; its history becomes the timeline." }
+        {
+          "ref": "dev-agent",
+          "note": "You approve a brief; the agent proposes a design."
+        },
+        {
+          "ref": "agent-projects",
+          "note": "The agent writes architecture.proposed.json next to the current map."
+        },
+        {
+          "ref": "dev-ui",
+          "note": "You open the project's architecture page."
+        },
+        {
+          "ref": "server-arch",
+          "note": "The server diffs the proposal against the current map."
+        },
+        {
+          "ref": "arch-projects",
+          "note": "On approval the proposal replaces the map and is committed; its history becomes the timeline."
+        }
       ]
     },
     {
       "id": "sync",
       "name": "Syncing a project",
       "steps": [
-        { "ref": "dev-cli", "note": "You run agentkit sync in a project." },
-        { "ref": "sync-kit", "note": "The engine renders managed files from the kit." },
-        { "ref": "sync-projects", "note": "Changed files are written and recorded in the lock; local edits are reported as conflicts." }
+        {
+          "ref": "dev-cli",
+          "note": "You run agentkit sync in a project."
+        },
+        {
+          "ref": "sync-kit",
+          "note": "The engine renders managed files from the kit."
+        },
+        {
+          "ref": "sync-projects",
+          "note": "Changed files are written and recorded in the lock; local edits are reported as conflicts."
+        }
+      ]
+    },
+    {
+      "id": "ship",
+      "name": "Shipping a change as a PR",
+      "steps": [
+        {
+          "ref": "agent-reviewer",
+          "note": "The agent hands the diff and brief to a fresh review subagent."
+        },
+        {
+          "ref": "reviewer-agent",
+          "note": "Verified findings come back; blocking ones are fixed or dismissed, then rechecked once."
+        },
+        {
+          "ref": "agent-pr",
+          "note": "The agent opens the PR as the bot with the review record and any before/after visuals."
+        },
+        {
+          "ref": "github-policy",
+          "note": "pr-policy computes the risk tier from the diff and checks naming, template and review."
+        },
+        {
+          "ref": "pr-github",
+          "note": "Low risk: auto-merge squashes it once every check passes."
+        },
+        {
+          "ref": "dev-github",
+          "note": "High risk: the check stays red until you approve; then you merge."
+        }
       ]
     }
   ],

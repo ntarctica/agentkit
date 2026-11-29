@@ -48,6 +48,21 @@ Agents, hooks, CI and evals call `verbs/{fmt,check,test,contract,audit,build,run
 
 Git hooks and CI apply to every agent. Claude hooks are an accelerator.
 
+## Pull requests
+
+Agents ship every change as a PR from a GitHub App bot (`ship` workflow). One fresh-context subagent reviews it, checks each finding before it counts, and rechecks the fixes once (`review` workflow). The required `pr-policy` check reads `.agentkit/pr.json` to set the risk tier. Low risk (no high-risk paths, small diff, no open findings) auto-merges by squash when checks pass. High risk waits for your approval. It also checks the Conventional Commits title, the template sections, the review record and before/after images when UI files change.
+
+Setup, once per repository:
+
+1. Create a GitHub App with repository permissions Contents (read and write), Pull requests (read and write), Workflows (read and write) and Checks (read). Workflows lets the bot push changes to `.github/workflows`; those paths are code-owned, so they still need your approval. Turn the webhook off. Install the app on the repository and download its private key.
+2. Store the private key in 1Password (`op document create <key>.pem --title "agentkit GitHub App"`) and delete the file. Write `~/.config/agentkit/github-app.json`: `{"clientId": "<Client ID>", "privateKeyRef": "op://<vault>/agentkit GitHub App/<field>"}`. agentkit reads the key with `op read` when it needs a token. Without 1Password, use `"privateKeyPath": "<key.pem>"` on a file with mode 0600.
+3. Add `"bot": {"slug": "<app-slug>"}` and `"owners": ["@<you>"]` to `.agentkit/pr.json` and run `agentkit sync`. This renders `.github/CODEOWNERS` for the high-risk paths.
+4. Merge that change, then run `agentkit github setup`. It uses your own `gh` login to apply the `main` ruleset (with code-owner review when owners are set), squash-only merging, auto-merge, labels and the `pr-assets` branch.
+
+Code owners are what make high risk enforceable. A PR runs the CI workflow from its own branch, so a PR that edits `.github/workflows` could fake the `pr-policy` check. GitHub reads `CODEOWNERS` from the base branch and requires an owner's approval for those paths regardless.
+
+Limit: the agent can still reach your own `gh` login on the same machine. Deny rules stop accidental approvals and merges, not deliberate misuse. Full separation needs an agent environment without your token.
+
 ## Dependencies
 
 `.agentkit/deps.json` (project-owned) lists approved npm packages and crates. `node .agentkit/bin/deps.ts check` rejects unlisted, non-registry and out-of-lockfile dependencies offline. `verbs/audit` adds OSV advisories, a minimum release age and yanked crates. `node .agentkit/bin/deps.ts init` seeds the allowlist from current manifests.
