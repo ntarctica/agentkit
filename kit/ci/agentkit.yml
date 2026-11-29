@@ -18,8 +18,17 @@ jobs:
         run: mise x node@lts -- npx -y github:ntarctica/agentkit{{kit.ref}} verify
       - name: dependency policy
         run: |
-          if [ -f package.json ]; then
+          if [ -f package.json ] || [ -f Cargo.toml ]; then
             mise x node@lts -- node .agentkit/bin/deps.ts check
+          fi
+      - name: cargo lockfile
+        run: |
+          if [ -f Cargo.toml ]; then
+            if command -v cargo >/dev/null 2>&1; then
+              cargo metadata --locked --format-version 1 >/dev/null
+            else
+              mise x rust@stable -- cargo metadata --locked --format-version 1 >/dev/null
+            fi
           fi
       - name: verbs/check
         run: |

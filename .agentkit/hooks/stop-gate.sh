@@ -19,10 +19,15 @@ run() {
 
 gate=""
 status=0
-if [ -f package.json ]; then
-  out=$(run node .agentkit/bin/deps.ts check 2>&1)
-  status=$?
+if [ -f package.json ] || [ -f Cargo.toml ]; then
   gate="dependency check"
+  if command -v mise >/dev/null 2>&1 && [ -f mise.toml ] || command -v node >/dev/null 2>&1; then
+    out=$(run node .agentkit/bin/deps.ts check 2>&1)
+    status=$?
+  else
+    out='agentkit: node not found; add node = "26" to mise.toml'
+    status=1
+  fi
 fi
 
 if [ "$status" -eq 0 ]; then

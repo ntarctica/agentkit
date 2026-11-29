@@ -121,10 +121,11 @@ export async function render(dir: string, kitDir: string = KIT_DIR): Promise<Map
     put('.claude/settings.json', await kit('claude/settings.json'));
   }
 
-  put('.agentkit/bin/deps.ts', await kit('bin/deps.ts'));
+  for (const file of await listFiles(join(kitDir, 'bin'), '.ts')) put(`.agentkit/bin/${file}`, await kit(`bin/${file}`));
   // ESM regardless of the project's package.json; avoids Node's module-type reparse warning on every hook call.
   put('.agentkit/bin/package.json', '{ "type": "module" }\n');
   put('.agentkit/hooks/pre-bash.sh', await kit('hooks/pre-bash.sh'), 0o755);
+  put('.agentkit/hooks/pre-edit.sh', await kit('hooks/pre-edit.sh'), 0o755);
   put('.agentkit/hooks/post-edit.sh', await kit('hooks/post-edit.sh'), 0o755);
   put('.agentkit/hooks/stop-gate.sh', await kit('hooks/stop-gate.sh'), 0o755);
   put('.githooks/pre-commit', await kit('hooks/pre-commit'), 0o755);

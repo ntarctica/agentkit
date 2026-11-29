@@ -56,11 +56,13 @@ Plans are session-scoped. Do not commit plan files. Durable decisions go in `.ag
 ## Dependencies
 
 - Write small utilities in the project. Add a package only for substantial, hard-to-get-right functionality.
-- A package must be widely used, actively maintained and listed in `.agentkit/deps.json` under `npm.allow`.
-- Only the user edits `.agentkit/deps.json`. To request a package, give its name, purpose, weekly downloads, last release date and the in-project alternative.
-- Install from the lockfile (`npm ci`). Run packages with `npx` only when installed or allowlisted.
-- Audit exceptions need a reason and an expiry date.
-- Hooks and CI run `node .agentkit/bin/deps.ts check`. Exclude `.agentkit/` from project linters.
+- A package must be widely used, actively maintained and listed in `.agentkit/deps.json`: npm packages under `npm.allow`, crates under `cargo.allow`.
+- Only the user edits `.agentkit/deps.json`. To request a package, give its name, purpose, downloads, last release date and the in-project alternative.
+- npm: install from the lockfile (`npm ci`). Run packages with `npx` only when installed or allowlisted.
+- Cargo: crates.io only. No `git`, alternate `registry` or out-of-repo `path` dependencies. `cargo add` and `cargo install` follow `cargo.allow`.
+- Hooks deny `package.json` and `Cargo.toml` edits that add an unlisted dependency.
+- Audit exceptions need an ecosystem (`npm` or `cargo`), a reason and an expiry date.
+- Hooks and CI run `node .agentkit/bin/deps.ts check`, which needs Node from `mise.toml`. Exclude `.agentkit/` from project linters.
 
 ## Writing
 

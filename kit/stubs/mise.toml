@@ -1,2 +1,3 @@
 [tools]
-# Pin project toolchains here, e.g. node = "26".
+# Required: node runs .agentkit/bin/deps.ts (dependency policy). Pin other project toolchains here.
+node = "26"

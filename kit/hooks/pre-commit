@@ -20,9 +20,20 @@ gate() {
   run "verbs/$verb" "$@"
 }
 
+deps() {
+  if command -v mise >/dev/null 2>&1 && [ -f mise.toml ]; then
+    mise exec -- node .agentkit/bin/deps.ts "$@"
+  elif command -v node >/dev/null 2>&1; then
+    node .agentkit/bin/deps.ts "$@"
+  else
+    echo 'agentkit: node not found; add node = "26" to mise.toml' >&2
+    return 1
+  fi
+}
+
 # Dependency policy, independent of project verbs. Offline.
-if [ -f package.json ]; then
-  run node .agentkit/bin/deps.ts check || exit 1
+if [ -f package.json ] || [ -f Cargo.toml ]; then
+  deps check || exit 1
 fi
 
 gate fmt --check || exit 1
