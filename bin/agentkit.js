@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// dist/ when installed (Node refuses to strip types under node_modules); src/ in a dev checkout.
+// src/ in a dev checkout; dist/ when installed (the package does not ship src/, and Node refuses to strip types under node_modules).
+// Preferring src/ keeps a linked checkout from running a stale build.
 import { existsSync } from 'node:fs';
 
-const dist = new URL('../dist/cli.js', import.meta.url);
-await import(existsSync(dist) ? dist.href : new URL('../src/cli.ts', import.meta.url).href);
+const src = new URL('../src/cli.ts', import.meta.url);
+await import(existsSync(src) ? src.href : new URL('../dist/cli.js', import.meta.url).href);
