@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2
       - name: verify managed files
-        run: mise x node@lts -- npx -y github:ntarctica/agentkit#6315df126a109a7dc5c4ae640d03891b4ffada35 verify
+        run: mise x node@lts -- npx -y github:ntarctica/agentkit#b9f233eabaec77cffddba0cfa8a91462624c3164 verify
       - name: verbs/check
         run: |
           if grep -q 'agentkit: unimplemented' verbs/check; then
