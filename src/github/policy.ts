@@ -4,6 +4,7 @@ import { matchesAny } from '../arch/glob.ts';
 
 export interface PrConfig {
   bot?: { slug: string; userId?: number };
+  owners?: string[]; // GitHub users or teams whose approval CODEOWNERS requires for high-risk paths
   risk: { high: string[]; maxLowLines: number; maxLowFiles: number };
   ui: string[];
 }
@@ -61,7 +62,7 @@ export const COMMIT_TYPES = ['feat', 'fix', 'refactor', 'perf', 'test', 'docs', 
 const TITLE = new RegExp(`^(${COMMIT_TYPES.join('|')})(\\([a-z0-9-]+\\))?!?: \\S`);
 const MAX_TITLE = 72;
 // High risk whatever the config says: a PR must not be able to relax the rules that judge it.
-const ALWAYS_HIGH = ['.agentkit/pr.json'];
+export const ALWAYS_HIGH = ['.agentkit/pr.json'];
 const RECORD = /<!--\s*agentkit-review\s+(\{.*?\})\s*-->/s;
 
 export const DEFAULT_CONFIG: PrConfig = {

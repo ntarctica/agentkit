@@ -56,8 +56,10 @@ Setup, once per repository:
 
 1. Create a GitHub App with contents, pull requests and checks permissions. Install it on the repository and download its private key.
 2. Write `~/.config/agentkit/github-app.json`: `{"appId": <id>, "privateKeyPath": "<key.pem>"}`. Run `chmod 600` on the key.
-3. Add `"bot": {"slug": "<app-slug>"}` to `.agentkit/pr.json` and run `agentkit sync`.
-4. Run `agentkit github setup`. It uses your own `gh` login to apply the `main` ruleset, squash-only merging, auto-merge, labels and the `pr-assets` branch.
+3. Add `"bot": {"slug": "<app-slug>"}` and `"owners": ["@<you>"]` to `.agentkit/pr.json` and run `agentkit sync`. This renders `.github/CODEOWNERS` for the high-risk paths.
+4. Merge that change, then run `agentkit github setup`. It uses your own `gh` login to apply the `main` ruleset (with code-owner review when owners are set), squash-only merging, auto-merge, labels and the `pr-assets` branch.
+
+Code owners are what make high risk enforceable. A PR runs the CI workflow from its own branch, so a PR that edits `.github/workflows` could fake the `pr-policy` check. GitHub reads `CODEOWNERS` from the base branch and requires an owner's approval for those paths regardless.
 
 Limit: the agent can still reach your own `gh` login on the same machine. Deny rules stop accidental approvals and merges, not deliberate misuse. Full separation needs an agent environment without your token.
 

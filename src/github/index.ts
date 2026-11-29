@@ -49,6 +49,7 @@ export async function loadConfig(dir: string): Promise<PrConfig> {
     const raw = JSON.parse(await readFile(join(dir, '.agentkit', 'pr.json'), 'utf8')) as Partial<PrConfig>;
     return {
       bot: raw.bot,
+      owners: raw.owners,
       risk: { ...DEFAULT_CONFIG.risk, ...(raw.risk ?? {}) },
       ui: raw.ui ?? DEFAULT_CONFIG.ui,
     };
@@ -309,32 +310,39 @@ export async function prStatus(dir: string, opts: { pr?: string }): Promise<numb
 
 // ---- github setup ----
 
-const RULESET = {
-  name: 'agentkit',
-  target: 'branch',
-  enforcement: 'active',
-  bypass_actors: [] as unknown[],
-  conditions: { ref_name: { include: [`refs/heads/${BASE}`], exclude: [] as string[] } },
-  rules: [
-    {
-      type: 'pull_request',
-      parameters: {
-        required_approving_review_count: 0,
-        dismiss_stale_reviews_on_push: true,
-        require_code_owner_review: false,
-        require_last_push_approval: false,
-        required_review_thread_resolution: false,
-        allowed_merge_methods: ['squash'],
+// Code-owner review is required when pr.json names owners: GitHub then demands an owner approval for the
+// CODEOWNERS paths (read from the base branch), which a PR cannot bypass by editing its own CI workflow.
+export function desiredRuleset(cfg: PrConfig) {
+  return {
+    name: 'agentkit',
+    target: 'branch',
+    enforcement: 'active',
+    bypass_actors: [] as unknown[],
+    conditions: { ref_name: { include: [`refs/heads/${BASE}`], exclude: [] as string[] } },
+    rules: [
+      {
+        type: 'pull_request',
+        parameters: {
+          required_approving_review_count: 0,
+          dismiss_stale_reviews_on_push: true,
+          require_code_owner_review: (cfg.owners ?? []).length > 0,
+          require_last_push_approval: false,
+          required_review_thread_resolution: false,
+          allowed_merge_methods: ['squash'],
+        },
       },
-    },
-    {
-      type: 'required_status_checks',
-      parameters: { strict_required_status_checks_policy: false, required_status_checks: [{ context: 'gate' }, { context: 'pr-policy' }] },
-    },
-    { type: 'non_fast_forward' },
-    { type: 'deletion' },
-  ],
-};
+      {
+        type: 'required_status_checks',
+        parameters: {
+          strict_required_status_checks_policy: false,
+          required_status_checks: [{ context: 'gate' }, { context: 'pr-policy' }],
+        },
+      },
+      { type: 'non_fast_forward' },
+      { type: 'deletion' },
+    ],
+  };
+}
 
 const REPO_SETTINGS = {
   allow_squash_merge: true,
@@ -373,6 +381,7 @@ export async function githubSetup(dir: string, opts: { dryRun?: boolean }): Prom
     if (!opts.dryRun) await fn();
   };
 
+  const RULESET = desiredRuleset(await loadConfig(dir));
   const { data: rulesets } = await gh.request<Array<{ id: number; name: string }>>('GET', `${base}/rulesets`);
   const existing = rulesets.find((r) => r.name === RULESET.name);
   if (!existing) await act(`create ruleset "${RULESET.name}" on ${BASE}`, () => gh.request('POST', `${base}/rulesets`, RULESET));
