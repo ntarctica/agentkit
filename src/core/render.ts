@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { readdir, readFile, realpath } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { ALWAYS_HIGH, DEFAULT_CONFIG } from '../github/policy.ts';
+import { ALWAYS_HIGH, YOLO_PROTECTED, yoloKeep } from '../github/policy.ts';
 import { KIT_DIR, PKG_ROOT } from '../paths.ts';
 import { readOptional } from './lock.ts';
 
@@ -115,10 +115,11 @@ async function claudeSettings(dir: string, template: string): Promise<string> {
   return `${JSON.stringify(settings, null, 2)}\n`;
 }
 
-// CODEOWNERS for the high-risk paths when pr.json names owners. Patterns use CODEOWNERS (gitignore) form:
-// a pattern not starting with `**/` is anchored at the repository root.
+// CODEOWNERS for the protected harness and policy paths when pr.json names owners. Other high-risk paths are
+// left to pr-policy, which runs from the base branch; covering them here would block yolo-mode merges.
+// Patterns use CODEOWNERS (gitignore) form: a pattern not starting with `**/` is anchored at the repository root.
 async function codeOwners(dir: string): Promise<string | null> {
-  let cfg: { owners?: string[]; risk?: { high?: string[] } };
+  let cfg: { owners?: string[]; yolo?: unknown };
   try {
     cfg = JSON.parse((await readOptional(join(dir, PR_CONFIG_PATH))) ?? '{}');
   } catch {
@@ -126,9 +127,9 @@ async function codeOwners(dir: string): Promise<string | null> {
   }
   const owners = (cfg.owners ?? []).filter((o) => /^@[\w.-]+(\/[\w.-]+)?$/.test(o));
   if (!owners.length) return null;
-  const patterns = [...new Set([...(cfg.risk?.high ?? DEFAULT_CONFIG.risk.high), ...ALWAYS_HIGH])];
+  const patterns = [...new Set([...YOLO_PROTECTED, ...ALWAYS_HIGH, ...yoloKeep(cfg.yolo)])];
   const lines = patterns.map((p) => `${p.startsWith('**/') || p.startsWith('/') ? p : `/${p}`} ${owners.join(' ')}`);
-  return `# Managed by agentkit from .agentkit/pr.json (owners, risk.high). Do not edit.\n# GitHub reads this file from the base branch, so a pull request cannot remove the owner review it requires.\n${lines.join('\n')}\n`;
+  return `# Managed by agentkit from .agentkit/pr.json (owners, yolo.keep). Do not edit.\n# GitHub reads this file from the base branch, so a pull request cannot remove the owner review it requires.\n${lines.join('\n')}\n`;
 }
 
 // Managed outputs for one project: relative path -> content and mode.

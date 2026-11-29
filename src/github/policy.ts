@@ -7,6 +7,7 @@ export interface PrConfig {
   owners?: string[]; // GitHub users or teams whose approval CODEOWNERS requires for high-risk paths
   risk: { high: string[]; maxLowLines: number; maxLowFiles: number };
   ui: string[];
+  yolo?: { keep?: string[] }; // extra paths that wait for a person even in yolo mode
 }
 
 export interface PrFile {
@@ -48,6 +49,13 @@ export interface PolicyInput {
   botLogin: string;
   author?: string;
   config: PrConfig;
+  yoloUntil?: string | null; // AGENTKIT_YOLO_UNTIL repository variable, YYYY-MM-DD
+  now?: Date;
+}
+
+export interface YoloState {
+  active: boolean;
+  reason: string;
 }
 
 export interface PolicyResult {
@@ -55,6 +63,8 @@ export interface PolicyResult {
   reasons: string[];
   failures: string[];
   ok: boolean;
+  merge: 'auto' | 'human';
+  yolo: YoloState;
 }
 
 export const SECTIONS = ['Summary', 'Risk', 'Brief and design', 'Tests and gates', 'Visuals', 'Review'] as const;
@@ -63,6 +73,41 @@ const TITLE = new RegExp(`^(${COMMIT_TYPES.join('|')})(\\([a-z0-9-]+\\))?!?: \\S
 const MAX_TITLE = 72;
 // High risk whatever the config says: a PR must not be able to relax the rules that judge it.
 export const ALWAYS_HIGH = ['.agentkit/pr.json'];
+// Harness and policy: the files an agent could change to switch off its own checks. They wait for a person
+// even in yolo mode, and CODEOWNERS covers them.
+export const YOLO_PROTECTED = [
+  '.agentkit/pr.json',
+  '.agentkit/deps.json',
+  '.agentkit/lock.json',
+  '.agentkit/project.md',
+  '.agentkit/bin/**',
+  '.agentkit/hooks/**',
+  '.github/workflows/**',
+  '.github/CODEOWNERS',
+  '.githooks/**',
+  '.claude/**',
+  'verbs/**',
+  'AGENTS.md',
+  'CLAUDE.md',
+  // The pr-policy job sets up its toolchain from these on the base branch.
+  'mise.toml',
+  '.mise.toml',
+  '.tool-versions',
+  '.config/mise.toml',
+  '.config/mise/**',
+];
+// In agentkit's own repository, pr-policy runs the repository's own code from the base branch (see the CI
+// workflow), so the gate's implementation stays gated: a merged change there would judge every later PR.
+export const SELF_HOSTED_PROTECTED = ['src/**', 'bin/**', 'kit/**', 'package.json', 'package-lock.json'];
+export const YOLO_MAX_DAYS = 30;
+
+// pr.json `yolo.keep` as a list of patterns: a single string is one pattern; non-strings are dropped.
+export function yoloKeep(raw: unknown): string[] {
+  const keep = (raw as { keep?: unknown } | null | undefined)?.keep;
+  if (typeof keep === 'string') return [keep];
+  return Array.isArray(keep) ? keep.filter((k): k is string => typeof k === 'string') : [];
+}
+const DAY_MS = 86_400_000;
 const RECORD = /<!--\s*agentkit-review\s+(\{.*?\})\s*-->/s;
 
 export const DEFAULT_CONFIG: PrConfig = {
@@ -172,9 +217,34 @@ function humanApproved(reviews: PrReview[], exclude: Set<string>): boolean {
   return [...latest.values()].some((r) => r.state === 'APPROVED' && r.type === 'User' && !exclude.has(r.login));
 }
 
+// Parses YYYY-MM-DD as a UTC calendar date; null if malformed or not a real date.
+export function parseDay(s: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return null;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return d.toISOString().slice(0, 10) === s ? d : null;
+}
+
+// Yolo is on through the end of `until` (UTC), and only when `until` is at most YOLO_MAX_DAYS days ahead.
+export function yoloState(until: string | null | undefined, now: Date = new Date()): YoloState {
+  if (!until?.trim()) return { active: false, reason: 'yolo is off' };
+  const day = parseDay(until.trim());
+  if (!day) return { active: false, reason: `yolo is off: invalid date "${until}" (expected YYYY-MM-DD)` };
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const date = day.toISOString().slice(0, 10);
+  if (day.getTime() < today) return { active: false, reason: `yolo is off: expired on ${date}` };
+  if (day.getTime() - today > YOLO_MAX_DAYS * DAY_MS)
+    return { active: false, reason: `yolo is off: ${date} is more than ${YOLO_MAX_DAYS} days away` };
+  return { active: true, reason: `yolo is on until ${date}` };
+}
+
 export function evaluate(input: PolicyInput): PolicyResult {
   const failures: string[] = [];
   const { tier, reasons } = riskTier(input);
+  const yolo = yoloState(input.yoloUntil, input.now);
+  const protectedPaths = [...YOLO_PROTECTED, ...ALWAYS_HIGH, ...(input.config.yolo?.keep ?? [])];
+  const touched = input.files.filter((f) => matchesAny(f.path, protectedPaths)).map((f) => f.path);
+  const merge: PolicyResult['merge'] = tier === 'low' || (yolo.active && touched.length === 0) ? 'auto' : 'human';
 
   if (!TITLE.test(input.title)) {
     failures.push(`title: expected Conventional Commits "type(scope): subject" with type one of ${COMMIT_TYPES.join(', ')}`);
@@ -207,10 +277,13 @@ export function evaluate(input: PolicyInput): PolicyResult {
     }
   }
 
-  if (tier === 'high') {
+  if (merge === 'human') {
     const exclude = new Set([input.botLogin, input.author ?? ''].filter(Boolean));
-    if (!humanApproved(input.reviews, exclude)) failures.push('high risk: needs an approving review from a person before merge');
+    if (!humanApproved(input.reviews, exclude)) {
+      const why = yolo.active ? ` (${yolo.reason}, but protected paths changed: ${touched.slice(0, 5).join(', ')})` : '';
+      failures.push(`high risk: needs an approving review from a person before merge${why}`);
+    }
   }
 
-  return { tier, reasons, failures, ok: failures.length === 0 };
+  return { tier, reasons, failures, ok: failures.length === 0, merge, yolo };
 }
