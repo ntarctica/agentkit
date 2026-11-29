@@ -23,8 +23,8 @@
     "dev": "node src/cli.ts"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.9",
-    "@types/node": "^26.6.11",
+    "@biomejs/biome": "^2.6.8",
+    "@types/node": "^26.6.6",
     "typescript": "^7.0.2"
   },
   "license": "MIT"
