@@ -68,5 +68,11 @@
         ]
       }
     ]
+  },
+  "env": {
+    "GIT_AUTHOR_NAME": "ntarctica-agentkit[bot]",
+    "GIT_AUTHOR_EMAIL": "362557020+ntarctica-agentkit[bot]@users.noreply.github.com",
+    "GIT_COMMITTER_NAME": "ntarctica-agentkit[bot]",
+    "GIT_COMMITTER_EMAIL": "362557020+ntarctica-agentkit[bot]@users.noreply.github.com"
   }
 }

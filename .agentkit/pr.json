@@ -34,7 +34,10 @@
     "ui/**"
   ],
   "bot": {
-	"slug": "ntarctica/agentkit"
+    "slug": "ntarctica-agentkit",
+    "userId": 362557020
   },
-  "owners": ["@ntarctica"]
+  "owners": [
+    "@ntarctica"
+  ]
 }
