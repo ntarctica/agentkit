@@ -38,13 +38,13 @@
     ".githooks/pre-push": "0c9a39edff745c12b0193c3f4844c86589bb98861149038788c43064d3d81b16",
     ".github/ISSUE_TEMPLATE/brief.md": "02c3281e845330afce5389120778a9ebaf6563df8e939fef6104bc1bd67dc729",
     ".github/pull_request_template.md": "3f388b7e48634dd03f2f28533c4958b7a1fb097d5b82e67b3a0a51d995215df1",
-    ".github/workflows/agentkit.yml": "83b1f0b9b2bfbc4ff6d9361586c4f49893ce49f620de92b79b01f4b129557c97",
+    ".github/workflows/agentkit.yml": "3ae84648ff3293615614b021ff8f1601b442b6ed5769c76e1017aa3130301a08",
     ".vale.ini": "b546da9ecd32124697dbfa674b843d1dd4d691d0de5af0438ca0dbaaf6bd11f6",
     "AGENTS.md": "5b4a1988eba02862547cae87bb4294870feb2d733c3baf601a019a3bf2ffd485",
     "CLAUDE.md": "405c8c42190025b8b4d3abb13622520e426d8791c487ab8a34b892eec0d0bf06"
   },
   "kit": {
-    "sha": "41beafbda081844cac89b2a420225a1f43e506c1",
+    "sha": "86f1751636788be4c30ffa64d032629fab0d7958",
     "version": "0.1.0"
   }
 }
