@@ -3,5 +3,6 @@ set -e
 . "$(dirname "$0")/_node"
 "$bin/biome" check .
 "$bin/tsc" --noEmit
-node --test 'test/**/*.test.ts'
+# shellcheck disable=SC2086
+node --test $test_flags 'test/**/*.test.ts'
 echo "check: ok"

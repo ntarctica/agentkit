@@ -19,6 +19,13 @@ const USAGE = `agentkit <command>
            [--sandbox container|host] [--suite deps]
   eval report <runId> [--k 3]
   eval runs
+  pr create --title "type(scope): subject" --body-file F [--draft]
+  pr update --body-file F [--pr N]
+  pr assets <file>... [--pr N]
+  pr status [--pr N]
+  github token               print a repo token for the agent's GitHub App
+  github setup [--dry-run]   ruleset, merge options, labels, pr-assets branch (uses your gh login)
+  pr-policy                  CI check for pull requests
 
 agent spec: claude:<model> | codex:<model> | cmd:<shell template> | fake:pass|fail|flaky`;
 
@@ -40,6 +47,11 @@ const { positionals, values } = parseArgs({
     json: { type: 'boolean' },
     sandbox: { type: 'string' },
     suite: { type: 'string' },
+    title: { type: 'string' },
+    'body-file': { type: 'string' },
+    draft: { type: 'boolean' },
+    pr: { type: 'string' },
+    'dry-run': { type: 'boolean' },
   },
 });
 
@@ -83,10 +95,29 @@ async function main(): Promise<number> {
     }
     case 'eval':
       return evalCmd(rest);
+    case 'pr':
+    case 'github':
+    case 'pr-policy':
+      return githubCmd(cmd, rest);
     default:
       console.log(USAGE);
       return cmd ? 1 : 0;
   }
+}
+
+async function githubCmd(cmd: string, [sub, ...args]: string[]): Promise<number> {
+  const gh = await import('./github/index.ts');
+  const dir = process.cwd();
+  if (cmd === 'pr-policy') return gh.prPolicy(dir);
+  if (cmd === 'github' && sub === 'token') return gh.token(dir);
+  if (cmd === 'github' && sub === 'setup') return gh.githubSetup(dir, { dryRun: values['dry-run'] });
+  if (cmd === 'pr' && sub === 'create')
+    return gh.prCreate(dir, { title: values.title, bodyFile: values['body-file'], draft: values.draft });
+  if (cmd === 'pr' && sub === 'update') return gh.prUpdate(dir, { bodyFile: values['body-file'], pr: values.pr });
+  if (cmd === 'pr' && sub === 'assets') return gh.prAssets(dir, args, { pr: values.pr });
+  if (cmd === 'pr' && sub === 'status') return gh.prStatus(dir, { pr: values.pr });
+  console.log(USAGE);
+  return 1;
 }
 
 async function evalCmd([sub, ...args]: string[]): Promise<number> {

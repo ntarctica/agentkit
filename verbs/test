@@ -1,2 +1,4 @@
 #!/usr/bin/env sh
-exec node --test 'test/**/*.test.ts'
+. "$(dirname "$0")/_node"
+# shellcheck disable=SC2086
+exec node --test $test_flags 'test/**/*.test.ts'

@@ -49,6 +49,7 @@ async function projectOwned(kitDir: string): Promise<Map<string, { content: stri
   // Stack-independent: the audit verb works without project edits.
   out.set('verbs/audit', { content: await stub('audit'), mode: 0o755 });
   out.set('mise.toml', { content: await stub('mise.toml'), mode: 0o644 });
+  out.set('.agentkit/pr.json', { content: await stub('pr.json'), mode: 0o644 });
   out.set('.devcontainer/devcontainer.json', { content: await stub('devcontainer.json'), mode: 0o644 });
   return out;
 }

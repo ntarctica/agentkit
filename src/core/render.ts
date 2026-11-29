@@ -22,6 +22,7 @@ export type Tool = (typeof TOOLS)[number];
 export const STUB_MARKER = 'agentkit: unimplemented';
 export const CONFIG_PATH = '.agentkit/config.json';
 export const PROJECT_PATH = '.agentkit/project.md';
+export const PR_CONFIG_PATH = '.agentkit/pr.json';
 
 // Single pass: substituted values are not rescanned. Unknown keys stay as written.
 export function substitute(text: string, vars: Record<string, string>): string {
@@ -48,6 +49,9 @@ async function kitSha(kitDir: string): Promise<string> {
   try {
     const real = await realpath(kitDir);
     if (real.split(sep).includes('node_modules')) return (await npmResolvedSha(dirname(real))) ?? 'unknown';
+    // Pin to the last commit shared with origin/main: branch commits disappear when a PR is squash-merged.
+    const base = await exec('git', ['merge-base', 'HEAD', 'origin/main'], { cwd: real }).catch(() => null);
+    if (base?.stdout.trim()) return base.stdout.trim();
     const { stdout } = await exec('git', ['rev-parse', 'HEAD'], { cwd: real });
     return stdout.trim() || 'unknown';
   } catch {
@@ -86,6 +90,30 @@ async function listFiles(dir: string, ext: string): Promise<string[]> {
     .sort();
 }
 
+// When .agentkit/pr.json names the agent's GitHub App, the agent's commits carry the bot identity;
+// a human's own terminal commits are unaffected because this env only applies inside Claude Code.
+async function claudeSettings(dir: string, template: string): Promise<string> {
+  let bot: { slug?: string; userId?: number } | undefined;
+  try {
+    bot = (JSON.parse((await readOptional(join(dir, PR_CONFIG_PATH))) ?? '{}') as { bot?: typeof bot }).bot;
+  } catch {
+    bot = undefined;
+  }
+  const settings = JSON.parse(template) as Record<string, unknown>;
+  if (bot?.slug) {
+    const name = `${bot.slug}[bot]`;
+    const email = `${bot.userId ? `${bot.userId}+` : ''}${name}@users.noreply.github.com`;
+    settings.env = {
+      ...(settings.env as object),
+      GIT_AUTHOR_NAME: name,
+      GIT_AUTHOR_EMAIL: email,
+      GIT_COMMITTER_NAME: name,
+      GIT_COMMITTER_EMAIL: email,
+    };
+  }
+  return `${JSON.stringify(settings, null, 2)}\n`;
+}
+
 // Managed outputs for one project: relative path -> content and mode.
 export async function render(dir: string, kitDir: string = KIT_DIR): Promise<Map<string, Output>> {
   const kit = (rel: string) => readFile(join(kitDir, rel), 'utf8');
@@ -118,7 +146,7 @@ export async function render(dir: string, kitDir: string = KIT_DIR): Promise<Map
     const overlay = await readOptional(join(dir, '.agentkit/overlays/claude.md'));
     const base = `@AGENTS.md\n\n${await kit('overlays/claude.md')}`;
     put('CLAUDE.md', overlay === null ? base : `${base.trimEnd()}\n\n${overlay.trimEnd()}\n`);
-    put('.claude/settings.json', await kit('claude/settings.json'));
+    put('.claude/settings.json', await claudeSettings(dir, await kit('claude/settings.json')));
   }
 
   for (const file of await listFiles(join(kitDir, 'bin'), '.ts')) put(`.agentkit/bin/${file}`, await kit(`bin/${file}`));
@@ -129,6 +157,7 @@ export async function render(dir: string, kitDir: string = KIT_DIR): Promise<Map
   put('.agentkit/hooks/post-edit.sh', await kit('hooks/post-edit.sh'), 0o755);
   put('.agentkit/hooks/stop-gate.sh', await kit('hooks/stop-gate.sh'), 0o755);
   put('.githooks/pre-commit', await kit('hooks/pre-commit'), 0o755);
+  put('.githooks/commit-msg', await kit('hooks/commit-msg'), 0o755);
   put('.githooks/pre-push', await kit('hooks/pre-push'), 0o755);
 
   put('.github/workflows/agentkit.yml', substitute(await kit('ci/agentkit.yml'), vars));
