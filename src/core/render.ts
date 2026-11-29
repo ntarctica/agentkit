@@ -127,12 +127,13 @@ const IMPLEMENTERS = [
     name: 'implementer-deep',
     model: 'opus',
     description:
-      'Implements a slice that touches locking, concurrency, migrations, auth, security or protected paths, or one implementer reported blocked.',
+      'Implements a slice that touches locking, concurrency, migrations, auth, security or protected paths, or one implementer reported blocked: capability.',
   },
   {
     name: 'implementer-max',
     model: 'fable',
-    description: 'Implements a slice that implementer-deep reported blocked. At most once per slice; after it, a person decides.',
+    description:
+      'Implements a slice that implementer-deep reported blocked: capability. At most once per slice; after it, a person decides.',
   },
 ];
 
