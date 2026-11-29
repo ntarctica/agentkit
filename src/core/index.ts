@@ -136,7 +136,7 @@ export async function sync(dir: string, opts: SyncOptions = {}): Promise<SyncRes
 export async function verify(dir: string, opts: Pick<SyncOptions, 'kitDir'> = {}): Promise<DriftEntry[]> {
   const root = resolve(dir);
   const lock = await readLock(root);
-  const rendered = await render(root, opts.kitDir ?? KIT_DIR);
+  const rendered = await render(root, opts.kitDir ?? KIT_DIR, { sha: lock?.kit.sha });
   const drift: DriftEntry[] = [];
 
   for (const [rel, out] of rendered) {

@@ -20,6 +20,7 @@ const USAGE = `agentkit <command>
   eval report <runId> [--k 3]
   eval runs
   pr create --title "type(scope): subject" --body-file F [--draft]
+  pr push                    push follow-up commits to the open PR as the bot
   pr update --body-file F [--pr N]
   pr assets <file>... [--pr N]
   pr status [--pr N]
@@ -113,6 +114,7 @@ async function githubCmd(cmd: string, [sub, ...args]: string[]): Promise<number>
   if (cmd === 'github' && sub === 'setup') return gh.githubSetup(dir, { dryRun: values['dry-run'] });
   if (cmd === 'pr' && sub === 'create')
     return gh.prCreate(dir, { title: values.title, bodyFile: values['body-file'], draft: values.draft });
+  if (cmd === 'pr' && sub === 'push') return gh.prPush(dir);
   if (cmd === 'pr' && sub === 'update') return gh.prUpdate(dir, { bodyFile: values['body-file'], pr: values.pr });
   if (cmd === 'pr' && sub === 'assets') return gh.prAssets(dir, args, { pr: values.pr });
   if (cmd === 'pr' && sub === 'status') return gh.prStatus(dir, { pr: values.pr });

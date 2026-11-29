@@ -14,6 +14,7 @@ Every change reaches `main` through a pull request. Do not push to `main`, appro
 5. Visuals: if the diff touches the UI paths in `.agentkit/pr.json`, capture Before (on `main`) and After (on the branch) screenshots of each changed view. If an interaction changed, record a short GIF. Upload after the PR exists: `agentkit pr assets <files>... --pr N`, then paste the printed links into Visuals with `agentkit pr update`.
 6. Description: fill every section of `.github/pull_request_template.md` and include the review record.
 7. Open: `agentkit pr create --title "<type(scope): subject>" --body-file <file>`. It pushes and opens the PR as the agent's GitHub App, labels the risk tier and enables auto-merge for low risk.
-8. Report the PR link and tier. Low risk: it merges when the checks pass. High risk: tell the human it needs their approval and merge. `agentkit pr status` shows what is still failing.
+8. Follow-up commits (review fixes, CI fixes): commit, then `agentkit pr push`. Never `git push` to the PR yourself; that pushes as the human.
+9. Report the PR link and tier. Low risk: it merges when the checks pass. High risk: tell the human it needs their approval and merge. `agentkit pr status` shows what is still failing.
 
 Fix a failing `pr-policy` check by updating the PR, not by changing `.agentkit/pr.json`. Only a human edits that file.

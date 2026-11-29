@@ -132,9 +132,12 @@ async function codeOwners(dir: string): Promise<string | null> {
 }
 
 // Managed outputs for one project: relative path -> content and mode.
-export async function render(dir: string, kitDir: string = KIT_DIR): Promise<Map<string, Output>> {
+// `sha` overrides the kit commit used for the CI pin. verify passes the locked commit: the pin is a stamp,
+// and a shallow CI checkout cannot resolve the commit the way a local checkout does.
+export async function render(dir: string, kitDir: string = KIT_DIR, opts: { sha?: string } = {}): Promise<Map<string, Output>> {
   const kit = (rel: string) => readFile(join(kitDir, rel), 'utf8');
-  const info = await kitInfo(kitDir);
+  const found = await kitInfo(kitDir);
+  const info = opts.sha ? { ...found, sha: opts.sha } : found;
   const tools = await readTools(dir);
   const vars: Record<string, string> = {
     'kit.version': info.version,

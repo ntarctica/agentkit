@@ -165,6 +165,20 @@ export async function prCreate(dir: string, opts: { title?: string; bodyFile?: s
   return 0;
 }
 
+// Follow-up commits on an open PR, pushed as the bot like `pr create`. Never pushes the base branch.
+export async function prPush(dir: string): Promise<number> {
+  const branch = await git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  if (branch === BASE || branch === 'HEAD') {
+    console.error(`agentkit: refusing to push ${branch}; changes reach ${BASE} through a pull request`);
+    return 1;
+  }
+  const repo = await detectRepo(dir);
+  const tok = repo.githubRemote ? await installationToken(repo.owner, repo.name) : '';
+  await pushBranch(dir, repo, branch, tok);
+  console.log(`pushed ${branch}`);
+  return 0;
+}
+
 // ---- pr update / assets / status ----
 
 async function prNumber(gh: Client, repo: Repo, dir: string, explicit?: string): Promise<number> {
