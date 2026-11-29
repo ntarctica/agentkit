@@ -13,3 +13,8 @@
 /verbs/** @ntarctica
 /AGENTS.md @ntarctica
 /CLAUDE.md @ntarctica
+/mise.toml @ntarctica
+/.mise.toml @ntarctica
+/.tool-versions @ntarctica
+/.config/mise.toml @ntarctica
+/.config/mise/** @ntarctica

@@ -52,7 +52,7 @@
     ".githooks/commit-msg": "08f66ff3c8cdf6300c7883270c7e97589b75a5259846de467c672173eaf6bd86",
     ".githooks/pre-commit": "173e5a09e628480b9e10444ca1f8a702a206328c61821bf66cff971c9122b5fb",
     ".githooks/pre-push": "0c9a39edff745c12b0193c3f4844c86589bb98861149038788c43064d3d81b16",
-    ".github/CODEOWNERS": "c4428fd268882b4e4095198695a79e63b2abb130e26b9c09586277e122c36e30",
+    ".github/CODEOWNERS": "d666df6d3e93d7226edfa2527c48ce9fe803a8bc8fba346e9e81419ab3aa0136",
     ".github/ISSUE_TEMPLATE/brief.md": "02c3281e845330afce5389120778a9ebaf6563df8e939fef6104bc1bd67dc729",
     ".github/pull_request_template.md": "37d446b92cf08af698baf54b16e296ac1ca1ef612fa596c0ef31eaf5a4343243",
     ".github/workflows/agentkit.yml": "1125ceac2faea020257554efacae1d7d981be5def2c35ca02ad3c182f4aa717d",

@@ -89,6 +89,12 @@ export const YOLO_PROTECTED = [
   'verbs/**',
   'AGENTS.md',
   'CLAUDE.md',
+  // The pr-policy job sets up its toolchain from these on the base branch.
+  'mise.toml',
+  '.mise.toml',
+  '.tool-versions',
+  '.config/mise.toml',
+  '.config/mise/**',
 ];
 // In agentkit's own repository, pr-policy runs the repository's own code from the base branch (see the CI
 // workflow), so the gate's implementation stays gated: a merged change there would judge every later PR.

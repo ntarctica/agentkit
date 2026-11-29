@@ -44,6 +44,14 @@ test('in agentkit itself, yolo cannot merge changes to the code that runs pr-pol
   assert.equal(run(cfg, 'test/x.test.ts').merge, 'auto');
 });
 
+test('yolo cannot merge a change to the toolchain config the pr-policy job sets up from', async () => {
+  const dir = await project({ 'package.json': '{ "name": "shop" }\n', '.agentkit/pr.json': '{}\n' });
+  const cfg = await loadConfig(dir);
+  for (const path of ['mise.toml', '.mise.toml', '.tool-versions', '.config/mise/config.toml']) {
+    assert.equal(run(cfg, path).merge, 'human', path);
+  }
+});
+
 test('another project named differently gets no extra protected paths', async () => {
   const dir = await project({ 'package.json': '{ "name": "shop" }\n', '.agentkit/pr.json': '{}\n' });
   assert.equal(run(await loadConfig(dir), 'src/cart.ts').merge, 'auto');
