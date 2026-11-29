@@ -1,0 +1,39 @@
+# Managed by agentkit. Do not edit.
+name: agentkit
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      - name: verify managed files
+        run: mise x node@lts -- npx -y github:ntarctica/agentkit{{kit.ref}} verify
+      - name: verbs/check
+        run: |
+          if grep -q 'agentkit: unimplemented' verbs/check; then
+            echo "::warning::verbs/check is a stub; skipped"
+          else
+            verbs/check
+          fi
+      - name: verbs/contract
+        run: |
+          if grep -q 'agentkit: unimplemented' verbs/contract; then
+            echo "::warning::verbs/contract is a stub; skipped"
+          else
+            verbs/contract
+          fi
+      - name: prose
+        run: |
+          files=""
+          for f in AGENTS.md .agentkit/project.md README.md; do
+            [ -f "$f" ] && files="$files $f"
+          done
+          mise x vale@latest -- vale $files

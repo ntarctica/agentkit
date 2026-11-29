@@ -1,0 +1,8 @@
+extends: existence
+message: "Simile: state the fact instead of '%s'."
+level: warning
+ignorecase: true
+tokens:
+  - like an?
+  - as if
+  - akin to

@@ -1,0 +1,17 @@
+extends: existence
+message: "Filler: remove '%s'."
+level: error
+ignorecase: true
+tokens:
+  - delv(?:e|es|ed|ing)
+  - seamless(?:ly)?
+  - robust
+  - leverag(?:e|es|ed|ing)
+  - comprehensive
+  - game-changers?
+  - unlock(?:s|ed|ing)?
+  - elevat(?:e|es|ed|ing)
+  - tapestry
+  - it's worth noting
+  - in conclusion
+  - great question

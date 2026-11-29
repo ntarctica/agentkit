@@ -1,0 +1,12 @@
+extends: existence
+message: "Hedge: remove '%s'."
+level: warning
+ignorecase: true
+tokens:
+  - basically
+  - simply
+  - just
+  - really
+  - very
+  - quite
+  - actually

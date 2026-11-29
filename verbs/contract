@@ -1,0 +1,3 @@
+#!/usr/bin/env sh
+# Boundary suite: CLI and HTTP behavior.
+exec node --test 'test/contract/**/*.test.ts'

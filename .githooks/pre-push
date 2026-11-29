@@ -1,0 +1,19 @@
+#!/bin/sh
+# Managed by agentkit. Do not edit.
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+gate() {
+  verb=$1
+  shift
+  if [ ! -f "verbs/$verb" ] || grep -q 'agentkit: unimplemented' "verbs/$verb"; then
+    echo "agentkit: warning: verbs/$verb is a stub; skipped" >&2
+    return 0
+  fi
+  if command -v mise >/dev/null 2>&1 && [ -f mise.toml ]; then
+    mise exec -- "verbs/$verb" "$@"
+  else
+    "verbs/$verb" "$@"
+  fi
+}
+
+gate contract || exit 1

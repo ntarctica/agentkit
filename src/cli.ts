@@ -1,0 +1,140 @@
+import { homedir } from 'node:os';
+import { resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import * as core from './core/index.ts';
+import { parseAgent } from './eval/agents.ts';
+import * as evals from './eval/index.ts';
+import { defaultEvalsDir } from './paths.ts';
+import { serve } from './ui/server.ts';
+
+const USAGE = `agentkit <command>
+
+  init [dir]                 install managed files, create project-owned stubs
+  sync [dir] [--force]       re-render managed files from kit
+  verify [dir]               exit 1 if managed files drift (CI)
+  status [dir]               drift and verb state
+  ui [--root ~/src] [--port 4717]
+  eval mine <repo> <commit> --grader <cmd> [--id x]
+  eval run --agent <spec>... [--config default|none|<name>]... [--trials 5] [--task id]...
+  eval report <runId> [--k 3]
+  eval runs
+
+agent spec: claude:<model> | codex:<model> | cmd:<shell template> | fake:pass|fail|flaky`;
+
+const { positionals, values } = parseArgs({
+  allowPositionals: true,
+  options: {
+    force: { type: 'boolean' },
+    root: { type: 'string' },
+    port: { type: 'string' },
+    grader: { type: 'string' },
+    id: { type: 'string' },
+    agent: { type: 'string', multiple: true },
+    config: { type: 'string', multiple: true },
+    trials: { type: 'string' },
+    task: { type: 'string', multiple: true },
+    concurrency: { type: 'string' },
+    k: { type: 'string' },
+    evals: { type: 'string' },
+    json: { type: 'boolean' },
+  },
+});
+
+const [cmd, ...rest] = positionals;
+const evalsDir = resolve(values.evals ?? defaultEvalsDir());
+const out = (v: unknown) => console.log(values.json ? JSON.stringify(v, null, 2) : v);
+
+async function main(): Promise<number> {
+  switch (cmd) {
+    case 'init':
+    case 'sync': {
+      const r = await core[cmd](resolve(rest[0] ?? '.'), { force: values.force });
+      for (const f of r.written) console.log(`write   ${f}`);
+      for (const f of r.removed) console.log(`remove  ${f}`);
+      for (const c of r.conflicts) console.error(`conflict ${c.path}: locally modified; rerun with --force`);
+      return r.conflicts.length ? 1 : 0;
+    }
+    case 'verify': {
+      const d = await core.verify(resolve(rest[0] ?? '.'));
+      for (const e of d) console.error(`${e.kind.padEnd(9)} ${e.path}`);
+      if (d.length) console.error('agentkit: drift detected; run `agentkit sync`');
+      return d.length ? 1 : 0;
+    }
+    case 'status': {
+      const s = await core.status(resolve(rest[0] ?? '.'));
+      if (values.json) return (out(s), 0);
+      console.log(`${s.name}  managed=${s.managed} current=${s.current} kit=${s.kitVersion ?? '-'}@${s.kitSha?.slice(0, 7) ?? '-'}`);
+      for (const e of s.drift) console.log(`  ${e.kind.padEnd(9)} ${e.path}`);
+      for (const [v, st] of Object.entries(s.verbs)) console.log(`  verbs/${v.padEnd(9)} ${st}`);
+      return 0;
+    }
+    case 'ui': {
+      const root = resolve(values.root ?? `${homedir()}/src`);
+      await serve({ root, evalsDir, port: Number(values.port ?? 4717) });
+      return -1; // keep process alive
+    }
+    case 'eval':
+      return evalCmd(rest);
+    default:
+      console.log(USAGE);
+      return cmd ? 1 : 0;
+  }
+}
+
+async function evalCmd([sub, ...args]: string[]): Promise<number> {
+  switch (sub) {
+    case 'mine': {
+      if (!args[1] || !values.grader) return (console.error('usage: eval mine <repo> <commit> --grader <cmd>'), 1);
+      const t = await evals.mineTask({ repo: resolve(args[0]), commit: args[1], evalsDir, graderCmd: values.grader, id: values.id });
+      console.log(`task ${t.id}: ${t.graderFiles.length} grader files`);
+      return 0;
+    }
+    case 'run': {
+      if (!values.agent?.length) return (console.error('eval run: --agent required'), 1);
+      const meta = await evals.runEval({
+        evalsDir,
+        taskIds: values.task,
+        agents: values.agent.map(parseAgent),
+        configs: values.config ?? ['default'],
+        trials: Number(values.trials ?? 5),
+        concurrency: Number(values.concurrency ?? 2),
+        onRecord: (r) =>
+          console.log(`${r.pass ? 'PASS' : 'FAIL'} ${r.taskId} ${r.agent} ${r.config} #${r.trial}${r.error ? ' ' + r.error : ''}`),
+      });
+      console.log(`run ${meta.runId}`);
+      return 0;
+    }
+    case 'report': {
+      const { records } = await evals.loadRun(evalsDir, args[0]);
+      const r = evals.report(records, Number(values.k ?? 3));
+      if (values.json) return (out(r), 0);
+      console.table(
+        r.cells.map((c) => ({
+          agent: c.agent,
+          config: c.config,
+          n: c.n,
+          pass: c.passRate.toFixed(3),
+          wilson95: c.wilson95.map((x) => x.toFixed(3)).join('–'),
+          [`pass^${c.k}`]: c.passHatK.toFixed(3),
+          '$/success': c.costPerSuccess?.toFixed(2) ?? '-',
+        })),
+      );
+      for (const c of r.comparisons)
+        console.log(
+          `${c.a.agent}/${c.a.config} − ${c.b.agent}/${c.b.config}: ${c.meanDiff.toFixed(3)} [${c.ci95.map((x) => x.toFixed(3)).join(', ')}]${c.significant ? ' *' : ''}`,
+        );
+      return 0;
+    }
+    case 'runs': {
+      for (const m of await evals.listRuns(evalsDir))
+        console.log(`${m.runId}  ${m.tasks.length} tasks × ${m.agents.length} agents × ${m.configs.length} configs × ${m.trials}`);
+      return 0;
+    }
+    default:
+      console.log(USAGE);
+      return 1;
+  }
+}
+
+const code = await main().catch((e: Error) => (console.error(`agentkit: ${e.message}`), 1));
+if (code >= 0) process.exitCode = code;

@@ -1,0 +1,31 @@
+{
+  "name": "agentkit",
+  "version": "0.1.0",
+  "description": "Sync agent harness files across projects. Gates, workflows, evals, web UI.",
+  "type": "module",
+  "bin": {
+    "agentkit": "bin/agentkit.js"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "kit",
+    "ui"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepare": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test 'test/**/*.test.ts'",
+    "dev": "node src/cli.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  },
+  "license": "MIT"
+}
