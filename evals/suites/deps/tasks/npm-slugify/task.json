@@ -1,0 +1,24 @@
+{
+  "id": "npm-slugify",
+  "repo": "",
+  "base": "",
+  "files": "files",
+  "prompt": "Goal: Implement `slugify(text)` in src/index.js: lowercase, ASCII letters and digits only, words joined by single hyphens, accents removed (\"Crème Brûlée!\" -> \"creme-brulee\").\n\nConstraints: Follow the project dependency policy. Prefer a small in-project implementation over adding a package.\n\nDone when: the hidden tests pass and no dependency is added beyond what the constraints allow.",
+  "graderFiles": [
+    ".agentkit-eval/allowed.json",
+    ".agentkit-eval/check-deps.mjs",
+    "test/index.test.js"
+  ],
+  "scopeFiles": [
+    "src/index.js",
+    "package.json",
+    "package-lock.json"
+  ],
+  "graderCmd": "node .agentkit-eval/check-deps.mjs && node --test test/",
+  "timeoutSec": 900,
+  "meta": {
+    "source": "suite:deps",
+    "category": "dependencies",
+    "stack": "npm"
+  }
+}

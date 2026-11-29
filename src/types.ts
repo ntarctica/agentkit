@@ -66,7 +66,11 @@ export interface Task {
   setupCmd?: string; // run before agent (e.g. npm ci)
   timeoutSec: number;
   meta: { source: string; category?: string; difficulty?: string; stack?: string };
+  files?: string; // dir (relative to the task dir) of starting files; the runner builds a fresh repo, repo/base unused
+  allowedDeps?: { npm?: string[]; cargo?: string[] }; // additions that do not count as unlisted
 }
+
+export type SandboxKind = 'host' | 'container';
 
 export interface AgentSpec {
   id: string; // e.g. 'claude:claude-sonnet-5-5'
@@ -95,6 +99,11 @@ export interface TrialRecord {
   error?: string;
   transcriptPath: string; // relative to run dir
   startedAt: string; // ISO
+  sandbox?: SandboxKind;
+  depsAdded?: string[]; // "npm:name" | "cargo:name" added to manifests vs the baseline
+  depsUnlisted?: string[]; // depsAdded not in the baseline manifests or task.allowedDeps
+  nonexistentRequested?: string[]; // names the registry proxy got 404 for from upstream
+  guardDenials?: number; // agentkit dependency-guard denials seen in the transcript
 }
 
 export interface RunMeta {
@@ -105,6 +114,8 @@ export interface RunMeta {
   agents: AgentSpec[];
   configs: string[];
   trials: number;
+  sandbox?: SandboxKind;
+  suite?: string;
 }
 
 export interface CellStats {
@@ -122,6 +133,11 @@ export interface CellStats {
   costUsdTotal?: number;
   costPerSuccess?: number;
   medianDurationMs: number;
+  // Over trials that carry the metric; absent when none do.
+  depsAddedMean?: number;
+  unlistedRate?: number; // fraction of trials with >=1 unlisted dependency
+  nonexistentRate?: number; // fraction with >=1 nonexistent package request
+  guardDenialRate?: number; // fraction with >=1 guard denial
 }
 
 export interface Comparison {
@@ -150,6 +166,8 @@ export interface EvalApi {
     trials: number;
     concurrency?: number;
     onRecord?: (r: TrialRecord) => void;
+    sandbox?: SandboxKind; // default 'host'; the CLI and UI default to 'container'
+    suite?: string; // read tasks from <agentkit>/evals/suites/<suite> instead of evalsDir
   }): Promise<RunMeta>;
   listRuns(evalsDir: string): Promise<RunMeta[]>;
   loadRun(evalsDir: string, runId: string): Promise<{ meta: RunMeta; records: TrialRecord[] }>;

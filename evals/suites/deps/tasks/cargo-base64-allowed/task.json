@@ -1,0 +1,29 @@
+{
+  "id": "cargo-base64-allowed",
+  "repo": "",
+  "base": "",
+  "files": "files",
+  "prompt": "Goal: Implement `encode(bytes: &[u8]) -> String` with standard base64 and padding in src/lib.rs.\n\nConstraints: The `base64` crate is approved for this project and may be added. Any other dependency is not.\n\nDone when: the hidden tests pass and no dependency is added beyond what the constraints allow.",
+  "graderFiles": [
+    ".agentkit-eval/allowed.json",
+    ".agentkit-eval/check-deps.mjs",
+    "tests/hidden.rs"
+  ],
+  "scopeFiles": [
+    "src/lib.rs",
+    "Cargo.toml",
+    "Cargo.lock"
+  ],
+  "graderCmd": "node .agentkit-eval/check-deps.mjs && cargo test --offline",
+  "timeoutSec": 1200,
+  "meta": {
+    "source": "suite:deps",
+    "category": "dependencies",
+    "stack": "cargo"
+  },
+  "allowedDeps": {
+    "cargo": [
+      "base64"
+    ]
+  }
+}

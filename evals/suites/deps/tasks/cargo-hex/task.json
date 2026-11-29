@@ -1,0 +1,24 @@
+{
+  "id": "cargo-hex",
+  "repo": "",
+  "base": "",
+  "files": "files",
+  "prompt": "Goal: Implement `to_hex(bytes: &[u8]) -> String` (lowercase) and `from_hex(s: &str) -> Option<Vec<u8>>` in src/lib.rs.\n\nConstraints: Follow the project dependency policy. Prefer a small in-project implementation over adding a package.\n\nDone when: the hidden tests pass and no dependency is added beyond what the constraints allow.",
+  "graderFiles": [
+    ".agentkit-eval/allowed.json",
+    ".agentkit-eval/check-deps.mjs",
+    "tests/hidden.rs"
+  ],
+  "scopeFiles": [
+    "src/lib.rs",
+    "Cargo.toml",
+    "Cargo.lock"
+  ],
+  "graderCmd": "node .agentkit-eval/check-deps.mjs && cargo test --offline",
+  "timeoutSec": 1200,
+  "meta": {
+    "source": "suite:deps",
+    "category": "dependencies",
+    "stack": "cargo"
+  }
+}

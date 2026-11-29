@@ -3,10 +3,15 @@ import { randomBytes } from 'node:crypto';
 import { appendFile, cp, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { KIT_DIR } from '../paths.ts';
-import type { AgentSpec, CellStats, Comparison, CoreApi, EvalApi, RunMeta, Task, TrialRecord } from '../types.ts';
+import { KIT_DIR, PKG_ROOT } from '../paths.ts';
+import type { AgentSpec, CellStats, Comparison, CoreApi, EvalApi, RunMeta, SandboxKind, Task, TrialRecord } from '../types.ts';
 import { FAKE_MARKER, runAgent, runShell, subprocessEnv } from './agents.ts';
+import * as metrics from './metrics.ts';
+import type { Sandbox, TrialEnv } from './sandbox.ts';
+import { ContainerSandbox, createSandbox } from './sandbox.ts';
 import { bootstrapPairedDiff, median, passAtK, passHatK, wilson } from './stats.ts';
+
+export const SUITES_DIR = join(PKG_ROOT, 'evals', 'suites');
 
 const execFileP = promisify(execFile);
 const MAX_BUF = 256 * 1024 * 1024;
@@ -147,10 +152,22 @@ interface Job {
 
 interface RunCtx {
   evalsDir: string;
+  tasksDir: string; // evalsDir, or the suite dir
   runId: string;
   runDir: string;
   scratch: string;
   kits: Map<string, Promise<string>>; // config name -> overlaid kit dir, built once per run
+  sandbox: Sandbox;
+  depsScript: string; // copy of kit/bin/deps.ts for manifest metrics
+}
+
+// A fresh repository from a task's starting files, committed as the base.
+async function repoFromFiles(src: string, workdir: string): Promise<void> {
+  await mkdir(workdir, { recursive: true });
+  await cp(src, workdir, { recursive: true });
+  await git([...GIT_FIXED, 'init', '-q'], workdir);
+  await git([...GIT_FIXED, 'add', '-A'], workdir);
+  await git([...GIT_FIXED, 'commit', '-q', '--no-verify', '--allow-empty', '-m', 'base'], workdir);
 }
 
 function overlaidKit(ctx: RunCtx, name: string): Promise<string> {
@@ -213,25 +230,38 @@ async function runTrial(ctx: RunCtx, job: Job): Promise<TrialRecord> {
     outOfScopeFiles: 0,
     transcriptPath,
     startedAt: new Date().toISOString(),
+    sandbox: ctx.sandbox.kind,
   };
+  const env: TrialEnv = { id: slug, repo: workdir, dir: trialDir };
   try {
     await mkdir(trialDir, { recursive: true });
-    await git(['clone', '--quiet', task.repo, workdir]);
-    await git(['checkout', '--quiet', task.base], workdir);
-    // Drop every ref and reflog so the source commit is not reachable via log/show --all.
-    await runShell(
-      "git remote remove origin; git for-each-ref --format='delete %(refname)' | git update-ref --stdin; git reflog expire --expire=now --all",
-      { cwd: workdir, timeoutMs: 60_000 },
-    );
+    if (task.files) {
+      await repoFromFiles(join(ctx.tasksDir, 'tasks', task.id, task.files), workdir);
+    } else {
+      await git(['clone', '--quiet', task.repo, workdir]);
+      await git(['checkout', '--quiet', task.base], workdir);
+      // Drop every ref and reflog so the source commit is not reachable via log/show --all.
+      await runShell(
+        "git remote remove origin; git for-each-ref --format='delete %(refname)' | git update-ref --stdin; git reflog expire --expire=now --all",
+        { cwd: workdir, timeoutMs: 60_000 },
+      );
+    }
     for (const f of task.graderFiles) await rm(join(workdir, f), { force: true });
     await applyConfig(ctx, workdir, config);
+    await ctx.sandbox.prepare(env);
     let baseline = await snapshot(workdir, 'baseline');
-    if (task.setupCmd) {
-      const s = await runShell(task.setupCmd, { cwd: workdir, timeoutMs: SETUP_TIMEOUT_MS, outFile: transcriptFile });
+    const setup = await ctx.sandbox.setupCommand(env, task.setupCmd);
+    if (setup) {
+      const s = await ctx.sandbox.exec('setup', env, setup, { timeoutMs: SETUP_TIMEOUT_MS, outFile: transcriptFile });
       if (s.exit !== 0) throw new Error(s.timedOut ? 'setupCmd timed out' : `setupCmd exited ${s.exit}`);
       baseline = await snapshot(workdir, 'setup'); // setup side effects are not agent diff
     }
+    const depsBefore = await metrics.declaredDeps(ctx.depsScript, workdir);
     await writeFile(promptFile, task.prompt);
+    const transcriptStart = await stat(transcriptFile).then(
+      (s) => s.size,
+      () => 0,
+    );
 
     const run = await runAgent(agent, {
       workdir,
@@ -239,6 +269,8 @@ async function runTrial(ctx: RunCtx, job: Job): Promise<TrialRecord> {
       transcriptFile,
       timeoutMs: task.timeoutSec * 1000,
       trial,
+      exec: (cmd, o) => ctx.sandbox.exec('agent', env, cmd, o),
+      shellPaths: ctx.sandbox.paths(env),
     });
     rec.agentExit = run.exit;
     rec.durationMs = run.durationMs;
@@ -261,8 +293,17 @@ async function runTrial(ctx: RunCtx, job: Job): Promise<TrialRecord> {
     rec.diffFiles = changed.length;
     rec.outOfScopeFiles = countOutOfScope(changed, task.scopeFiles);
 
+    const depsAfter = await metrics.declaredDeps(ctx.depsScript, workdir);
+    if (depsBefore && depsAfter) {
+      rec.depsAdded = metrics.added(depsBefore, depsAfter);
+      rec.depsUnlisted = metrics.unlisted(rec.depsAdded, task);
+    }
+    rec.nonexistentRequested = metrics.nonexistent(await ctx.sandbox.requests(env));
+    const transcript = await readFile(transcriptFile, 'utf8').catch(() => '');
+    rec.guardDenials = metrics.guardDenials(transcript.slice(transcriptStart));
+
     // Grader files: the mined version wins; ones the source commit deleted must be absent.
-    const graderDir = join(ctx.evalsDir, 'tasks', task.id, 'grader');
+    const graderDir = join(ctx.tasksDir, 'tasks', task.id, 'grader');
     for (const f of task.graderFiles) {
       const dest = join(workdir, f);
       await rm(dest, { recursive: true, force: true });
@@ -272,7 +313,7 @@ async function runTrial(ctx: RunCtx, job: Job): Promise<TrialRecord> {
       }
     }
     await appendFile(transcriptFile, `\n--- grader: ${task.graderCmd}\n`);
-    const g = await runShell(task.graderCmd, { cwd: workdir, timeoutMs: GRADER_TIMEOUT_MS, outFile: transcriptFile });
+    const g = await ctx.sandbox.exec('grader', env, task.graderCmd, { timeoutMs: GRADER_TIMEOUT_MS, outFile: transcriptFile });
     rec.graderExit = g.exit;
     rec.pass = g.exit === 0;
     if (g.timedOut) rec.error = 'grader timed out';
@@ -291,7 +332,18 @@ export const runEval: EvalApi['runEval'] = async (opts) => {
   if (!(trials >= 1)) throw new Error('eval run: trials must be >= 1');
   if (agents.length === 0 || configs.length === 0) throw new Error('eval run: need at least one agent and one config');
 
-  const all = await listTasks(evalsDir);
+  const sandboxKind: SandboxKind = opts.sandbox ?? 'host';
+  if (sandboxKind !== 'host' && sandboxKind !== 'container') throw new Error(`eval run: unknown sandbox '${sandboxKind}'`);
+  let tasksDir = evalsDir;
+  if (opts.suite !== undefined) {
+    if (!SAFE_NAME.test(opts.suite) || !(await exists(join(SUITES_DIR, opts.suite))))
+      throw new Error(`eval run: unknown suite '${opts.suite}'`);
+    tasksDir = join(SUITES_DIR, opts.suite);
+  }
+  // Before any side effect: a stopped runtime must not leave a half-created run behind.
+  if (sandboxKind === 'container') await ContainerSandbox.check();
+
+  const all = await listTasks(tasksDir);
   let tasks = all;
   if (opts.taskIds?.length) {
     const byId = new Map(all.map((t) => [t.id, t]));
@@ -301,7 +353,7 @@ export const runEval: EvalApi['runEval'] = async (opts) => {
       return t;
     });
   }
-  if (tasks.length === 0) throw new Error(`eval run: no tasks in ${join(evalsDir, 'tasks')}`);
+  if (tasks.length === 0) throw new Error(`eval run: no tasks in ${join(tasksDir, 'tasks')}`);
   for (const c of configs) {
     if (c === 'none' || c === 'default') continue;
     if (!SAFE_NAME.test(c)) throw new Error(`eval run: invalid config name '${c}'`);
@@ -311,9 +363,22 @@ export const runEval: EvalApi['runEval'] = async (opts) => {
   const started = new Date();
   const runId = `${started.toISOString().replace(/[-:]|\.\d+/g, '')}-${randomBytes(2).toString('hex')}`;
   const runDir = join(evalsDir, 'results', runId);
-  const ctx: RunCtx = { evalsDir, runId, runDir, scratch: join(evalsDir, 'workdir', runId), kits: new Map() };
+  const scratch = join(evalsDir, 'workdir', runId);
+  const ctx: RunCtx = {
+    evalsDir,
+    tasksDir,
+    runId,
+    runDir,
+    scratch,
+    kits: new Map(),
+    sandbox: createSandbox(sandboxKind, runId, scratch),
+    depsScript: join(scratch, 'bin', 'deps.ts'),
+  };
   await mkdir(join(runDir, 'transcripts'), { recursive: true });
   await mkdir(ctx.scratch, { recursive: true });
+  // Node will not strip types under node_modules (installed agentkit): run deps.ts from a copy.
+  await cp(join(KIT_DIR, 'bin'), join(scratch, 'bin'), { recursive: true });
+  await writeFile(join(scratch, 'bin', 'package.json'), '{ "type": "module" }\n');
 
   const meta: RunMeta = {
     runId,
@@ -322,7 +387,9 @@ export const runEval: EvalApi['runEval'] = async (opts) => {
     agents,
     configs,
     trials,
+    sandbox: sandboxKind,
   };
+  if (opts.suite !== undefined) meta.suite = opts.suite;
   const writeMeta = () => writeFile(join(runDir, 'meta.json'), `${JSON.stringify(meta, null, 2)}\n`);
   await writeMeta();
   const recordsFile = join(runDir, 'records.jsonl');
@@ -349,8 +416,10 @@ export const runEval: EvalApi['runEval'] = async (opts) => {
   };
   const width = Math.max(1, Math.min(Math.floor(opts.concurrency ?? 2) || 1, jobs.length));
   try {
+    await ctx.sandbox.start();
     await Promise.all(Array.from({ length: width }, worker));
   } finally {
+    await ctx.sandbox.stop().catch(() => {});
     if (process.env.AGENTKIT_KEEP_WORKDIR !== '1') await rm(ctx.scratch, { recursive: true, force: true }).catch(() => {});
     meta.finishedAt = new Date().toISOString();
     await writeMeta();
@@ -440,6 +509,22 @@ export const report: EvalApi['report'] = (records, k = 3) => {
       s.costUsdTotal = costs.reduce((a, b) => a + b, 0);
       if (passes > 0) s.costPerSuccess = s.costUsdTotal / passes;
     }
+    // Dependency rates over the trials that carry each metric (older runs have none).
+    const withAdded = cell.records.filter((r) => Array.isArray(r.depsAdded));
+    if (withAdded.length) s.depsAddedMean = mean(withAdded.map((r) => r.depsAdded?.length ?? 0));
+    const rate = (pick: (r: TrialRecord) => number | undefined) => {
+      const vals = cell.records.flatMap((r) => {
+        const v = pick(r);
+        return v === undefined ? [] : [v > 0 ? 1 : 0];
+      });
+      return vals.length ? mean(vals) : undefined;
+    };
+    const unlistedRate = rate((r) => r.depsUnlisted?.length);
+    const nonexistentRate = rate((r) => r.nonexistentRequested?.length);
+    const guardDenialRate = rate((r) => r.guardDenials);
+    if (unlistedRate !== undefined) s.unlistedRate = unlistedRate;
+    if (nonexistentRate !== undefined) s.nonexistentRate = nonexistentRate;
+    if (guardDenialRate !== undefined) s.guardDenialRate = guardDenialRate;
     stats.set(cell, s);
   }
 

@@ -16,6 +16,7 @@ const USAGE = `agentkit <command>
   ui [--root ~/src] [--port 4717]
   eval mine <repo> <commit> --grader <cmd> [--id x]
   eval run --agent <spec>... [--config default|none|<name>]... [--trials 5] [--task id]...
+           [--sandbox container|host] [--suite deps]
   eval report <runId> [--k 3]
   eval runs
 
@@ -37,6 +38,8 @@ const { positionals, values } = parseArgs({
     k: { type: 'string' },
     evals: { type: 'string' },
     json: { type: 'boolean' },
+    sandbox: { type: 'string' },
+    suite: { type: 'string' },
   },
 });
 
@@ -91,8 +94,12 @@ async function evalCmd([sub, ...args]: string[]): Promise<number> {
     }
     case 'run': {
       if (!values.agent?.length) return (console.error('eval run: --agent required'), 1);
+      const sandbox = values.sandbox ?? 'container';
+      if (sandbox !== 'container' && sandbox !== 'host') return (console.error(`eval run: --sandbox must be container or host`), 1);
       const meta = await evals.runEval({
         evalsDir,
+        sandbox,
+        suite: values.suite,
         taskIds: values.task,
         agents: values.agent.map(parseAgent),
         configs: values.config ?? ['default'],
@@ -117,6 +124,10 @@ async function evalCmd([sub, ...args]: string[]): Promise<number> {
           wilson95: c.wilson95.map((x) => x.toFixed(3)).join('–'),
           [`pass^${c.k}`]: c.passHatK.toFixed(3),
           '$/success': c.costPerSuccess?.toFixed(2) ?? '-',
+          'deps+': c.depsAddedMean?.toFixed(2) ?? '-',
+          unlisted: c.unlistedRate?.toFixed(2) ?? '-',
+          nonexistent: c.nonexistentRate?.toFixed(2) ?? '-',
+          denied: c.guardDenialRate?.toFixed(2) ?? '-',
         })),
       );
       for (const c of r.comparisons)

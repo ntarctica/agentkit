@@ -1,6 +1,8 @@
 import { axis, interval, symmetricDomain } from '../charts.js';
 import { api, empty, errorLine, fmt, GLYPH, h, onEvent, passMark, table } from '../lib.js';
 
+// Dependency columns read CellStats.depsAddedMean, unlistedRate, nonexistentRate, guardDenialRate (absent on older runs).
+
 const PLOT_W = 260;
 const UNIT = { domain: [0, 1], ticks: [0, 0.25, 0.5, 0.75, 1] };
 const RECORD_CAP = 500;
@@ -25,6 +27,10 @@ function cellsTable(report) {
       num(`pass^${k}`),
       num('$/success'),
       num('median'),
+      num('deps+'),
+      num('unlisted'),
+      num('nonexistent'),
+      num('denied'),
     ],
     report.cells.map((c) => {
       const [lo, hi] = c.taskCi95;
@@ -55,6 +61,14 @@ function cellsTable(report) {
         h('td', { class: 'num' }, fmt.rate(c.passHatK)),
         h('td', { class: 'num' }, fmt.usd(c.costPerSuccess)),
         h('td', { class: 'num' }, fmt.dur(c.medianDurationMs)),
+        h(
+          'td',
+          { class: 'num', title: 'mean dependencies added per trial' },
+          Number.isFinite(c.depsAddedMean) ? c.depsAddedMean.toFixed(2) : GLYPH.none,
+        ),
+        h('td', { class: 'num', title: 'share of trials adding a dependency outside the allowlist' }, fmt.pct(c.unlistedRate)),
+        h('td', { class: 'num', title: 'share of trials requesting a package that does not exist' }, fmt.pct(c.nonexistentRate)),
+        h('td', { class: 'num', title: 'share of trials where the dependency guard denied an action' }, fmt.pct(c.guardDenialRate)),
       );
     }),
   );

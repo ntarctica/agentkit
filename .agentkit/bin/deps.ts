@@ -141,6 +141,14 @@ async function main(cmd: string | undefined): Promise<number> {
       if (out) console.log(out);
       return 0;
     }
+    case 'list': {
+      // Used by `agentkit eval`: declared registry dependencies of the project at argv[3], as JSON.
+      const dir = resolve(process.argv[3] ?? ROOT);
+      const npmNames = existsSync(join(dir, 'package.json')) ? npm.seed(dir) : [];
+      const crates = existsSync(join(dir, 'Cargo.toml')) ? cargo.seed(dir) : [];
+      console.log(JSON.stringify({ npm: npmNames, cargo: crates }));
+      return 0;
+    }
     default:
       console.error('usage: node .agentkit/bin/deps.ts init|check|audit|guard');
       return 1;

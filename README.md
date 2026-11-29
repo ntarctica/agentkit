@@ -29,7 +29,7 @@ After `init`: implement `verbs/*`, fill in `.agentkit/project.md`, set toolchain
 
 ## Verbs
 
-Agents, hooks, CI and evals call `verbs/{fmt,check,test,contract,build,run}`, never stack tools. A stack migration changes verb implementations, not callers. `verbs/contract` is the implementation-independent boundary suite that gates migrations.
+Agents, hooks, CI and evals call `verbs/{fmt,check,test,contract,audit,build,run}`, never stack tools. A stack migration changes verb implementations, not callers. `verbs/contract` is the implementation-independent boundary suite that gates migrations.
 
 ## Workflow
 
@@ -39,13 +39,18 @@ Agents, hooks, CI and evals call `verbs/{fmt,check,test,contract,build,run}`, ne
 
 | Tier | Trigger | Runs |
 |---|---|---|
+| Before tool | Claude PreToolUse hooks | dependency guard: denies installs, `npx` runs and `package.json`/`Cargo.toml` edits outside `.agentkit/deps.json` |
 | Edit | Claude PostToolUse hook | `verbs/fmt` |
-| Done | Claude Stop hook | `verbs/check`, blocks completion on failure, gives up after 3 |
-| Commit | `.githooks/pre-commit` | `verbs/fmt --check`, `verbs/check` |
-| Push | `.githooks/pre-push` | `verbs/contract` |
-| Merge | CI | `agentkit verify`, `verbs/check`, `verbs/contract`, Vale |
+| Done | Claude Stop hook | `deps.ts check`, `verbs/check`; blocks completion on failure, gives up after 3 |
+| Commit | `.githooks/pre-commit` | `deps.ts check`, `verbs/fmt --check`, `verbs/check` |
+| Push | `.githooks/pre-push` | `verbs/contract`, `verbs/audit` |
+| Merge | CI | `agentkit verify`, `deps.ts check`, `cargo metadata --locked`, `verbs/check`, `verbs/contract`, `verbs/audit`, Vale |
 
 Git hooks and CI apply to every agent. Claude hooks are an accelerator.
+
+## Dependencies
+
+`.agentkit/deps.json` (project-owned) lists approved npm packages and crates. `node .agentkit/bin/deps.ts check` rejects unlisted, non-registry and out-of-lockfile dependencies offline. `verbs/audit` adds OSV advisories, a minimum release age and yanked crates. `node .agentkit/bin/deps.ts init` seeds the allowlist from current manifests.
 
 ## Evals
 
@@ -54,11 +59,12 @@ agentkit eval mine ~/src/project <sha> --grader 'verbs/test'
 agentkit eval run --agent claude:claude-sonnet-5-5 --agent codex:gpt-5.5 \
   --config default --config none --trials 5
 agentkit eval report <runId> --k 3
+agentkit eval run --suite deps --agent claude:claude-sonnet-5-5 --config default --config none
 ```
 
-Tasks are commits from your history: start at the parent, prompt from the commit message, grade with the commit's test files (hidden from the agent). Configs: `none` (no harness), `default` (current kit), or `evals/configs/<name>/` (overlay on `kit/`). Metrics: pass rate with Wilson 95% interval, pass@1, pass^k, $/success, out-of-scope edits. Comparisons: paired bootstrap over tasks.
+Tasks are commits from your history: start at the parent, prompt from the commit message, grade with the commit's test files (hidden from the agent). `--suite deps` runs the built-in dependency suite instead: 10 npm and Cargo tasks that tempt an agent to add packages or name ones that do not exist. Configs: `none` (no harness), `default` (current kit), or `evals/configs/<name>/` (overlay on `kit/`). Metrics: pass rate with Wilson 95% interval, pass@1, pass^k, $/success, out-of-scope edits, dependencies added, unlisted dependencies, nonexistent packages requested, guard denials. Comparisons: paired bootstrap over tasks.
 
-Trials run in temp clones on the host, not containers. Agents run with permission prompts disabled.
+Trials run in containers by default (`--sandbox container`; Docker API, e.g. `colima start`). Per trial: setup with network, agent on an internal network that reaches only the model API and a registry proxy, grader with no network. The evals directory must be under `$HOME` (Colima mounts it). Claude trials need `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`. `--sandbox host` runs in temp clones on this machine with the registry proxy for metrics only. Agents run with permission prompts disabled. The Codex adapter runs on the host only.
 
 ## Develop
 

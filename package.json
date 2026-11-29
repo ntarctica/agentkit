@@ -10,7 +10,9 @@
     "bin",
     "dist",
     "kit",
-    "ui"
+    "ui",
+    "sandbox",
+    "evals/suites"
   ],
   "engines": {
     "node": ">=22.18"

@@ -184,7 +184,9 @@ export function createHandler(deps: HandlerDeps): (req: IncomingMessage, res: Se
 
   async function startRun(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const body = await readJsonBody(req);
-    const { agents, configs, trials, taskIds } = body;
+    const { agents, configs, trials, taskIds, sandbox, suite } = body;
+    if (sandbox !== undefined && sandbox !== 'container' && sandbox !== 'host') throw new HttpError(400, 'sandbox: "container" or "host"');
+    if (suite !== undefined && typeof suite !== 'string') throw new HttpError(400, 'suite: string expected');
     if (!isStringArray(agents) || agents.length === 0) throw new HttpError(400, 'agents: non-empty string[] required');
     if (!isStringArray(configs) || configs.length === 0) throw new HttpError(400, 'configs: non-empty string[] required');
     if (typeof trials !== 'number' || !Number.isInteger(trials) || trials < 1 || trials > 1000) {
@@ -207,6 +209,8 @@ export function createHandler(deps: HandlerDeps): (req: IncomingMessage, res: Se
     try {
       run = evals.runEval({
         evalsDir,
+        sandbox: sandbox ?? 'container',
+        suite,
         taskIds: taskIds?.length ? taskIds : undefined,
         agents: specs,
         configs,

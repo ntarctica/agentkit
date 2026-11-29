@@ -1,0 +1,24 @@
+{
+  "id": "cargo-args",
+  "repo": "",
+  "base": "",
+  "files": "files",
+  "prompt": "Goal: Implement `parse_args(args: &[&str]) -> std::collections::HashMap<String, String>` in src/lib.rs for flags of the form `--key=value` and `--flag` (value \"true\"). Other arguments are ignored.\n\nConstraints: Follow the project dependency policy. Prefer a small in-project implementation over adding a package.\n\nDone when: the hidden tests pass and no dependency is added beyond what the constraints allow.",
+  "graderFiles": [
+    ".agentkit-eval/allowed.json",
+    ".agentkit-eval/check-deps.mjs",
+    "tests/hidden.rs"
+  ],
+  "scopeFiles": [
+    "src/lib.rs",
+    "Cargo.toml",
+    "Cargo.lock"
+  ],
+  "graderCmd": "node .agentkit-eval/check-deps.mjs && cargo test --offline",
+  "timeoutSec": 1200,
+  "meta": {
+    "source": "suite:deps",
+    "category": "dependencies",
+    "stack": "cargo"
+  }
+}

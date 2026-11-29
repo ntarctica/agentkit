@@ -91,3 +91,4 @@ agentkit: CLI that syncs agent harness files into projects, runs evals, serves a
 - Gates are deterministic: git hooks and CI call verbs. Tool-specific hooks are accelerators only.
 - Dependency policy is enforced by managed `.agentkit/bin/deps.ts`, called from managed hooks and CI, not from project verbs. Allowlist is project-owned `.agentkit/deps.json`.
 - Cargo support parses Cargo.toml and Cargo.lock in `deps.ts` (own TOML subset parser). Hooks never require `cargo`; CI adds `cargo metadata --locked`.
+- Eval trials from the CLI and UI default to containers: setup on the default network, agent on an internal network behind the registry/egress proxy, grader with no network. The library `runEval` defaults to host.

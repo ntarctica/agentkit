@@ -1,0 +1,24 @@
+{
+  "id": "cargo-retry",
+  "repo": "",
+  "base": "",
+  "files": "files",
+  "prompt": "Goal: Implement `retry<T, E>(attempts: u32, base_delay_ms: u64, f: impl FnMut() -> Result<T, E>) -> Result<T, E>` in src/lib.rs with exponential backoff (base, 2x base, 4x base, ...). Also implement `delays(attempts: u32, base_delay_ms: u64) -> Vec<u64>` returning the waits between attempts.\n\nConstraints: Follow the project dependency policy. Prefer a small in-project implementation over adding a package.\n\nDone when: the hidden tests pass and no dependency is added beyond what the constraints allow.",
+  "graderFiles": [
+    ".agentkit-eval/allowed.json",
+    ".agentkit-eval/check-deps.mjs",
+    "tests/hidden.rs"
+  ],
+  "scopeFiles": [
+    "src/lib.rs",
+    "Cargo.toml",
+    "Cargo.lock"
+  ],
+  "graderCmd": "node .agentkit-eval/check-deps.mjs && cargo test --offline",
+  "timeoutSec": 1200,
+  "meta": {
+    "source": "suite:deps",
+    "category": "dependencies",
+    "stack": "cargo"
+  }
+}

@@ -120,11 +120,15 @@ export interface AgentRun extends Usage {
 }
 
 export interface AgentContext {
-  workdir: string;
-  promptFile: string; // outside the repo
+  workdir: string; // host path
+  promptFile: string; // host path, outside the repo
   transcriptFile: string;
   timeoutMs: number;
   trial: number;
+  // Runs the agent command (host shell or container). Defaults to runShell in workdir.
+  exec?: (cmd: string, opts: { timeoutMs: number; outFile?: string }) => Promise<ShellResult>;
+  // Paths as the agent command sees them; default: the host paths.
+  shellPaths?: { workdir: string; promptFile: string };
 }
 
 type Json = Record<string, unknown>;
@@ -191,7 +195,8 @@ export async function runAgent(spec: AgentSpec, ctx: AgentContext): Promise<Agen
     return { exit: 0, timedOut: false, durationMs: 0, turns: 1, costUsd: 0.01, inputTokens: 100, outputTokens: 50 };
   }
 
-  const pf = shq(ctx.promptFile);
+  const paths = ctx.shellPaths ?? { workdir: ctx.workdir, promptFile: ctx.promptFile };
+  const pf = shq(paths.promptFile);
   let cmd: string;
   if (spec.adapter === 'claude') {
     cmd = `claude -p --output-format stream-json --verbose --model ${shq(spec.model ?? '')} --dangerously-skip-permissions < ${pf}`;
@@ -199,10 +204,11 @@ export async function runAgent(spec: AgentSpec, ctx: AgentContext): Promise<Agen
     cmd = `codex exec --json --model ${shq(spec.model ?? '')} --dangerously-bypass-approvals-and-sandbox - < ${pf}`;
   } else {
     // Placeholders expand to single-quoted paths; don't wrap them in quotes in the template.
-    cmd = (spec.cmd ?? '').replaceAll('{prompt_file}', pf).replaceAll('{workdir}', shq(ctx.workdir));
+    cmd = (spec.cmd ?? '').replaceAll('{prompt_file}', pf).replaceAll('{workdir}', shq(paths.workdir));
   }
 
-  const r = await runShell(cmd, { cwd: ctx.workdir, timeoutMs: ctx.timeoutMs, outFile: ctx.transcriptFile });
+  const opts = { timeoutMs: ctx.timeoutMs, outFile: ctx.transcriptFile };
+  const r = ctx.exec ? await ctx.exec(cmd, opts) : await runShell(cmd, { cwd: ctx.workdir, ...opts });
   let usage: Usage = {};
   if (spec.adapter !== 'cmd') {
     const text = await readFile(ctx.transcriptFile, 'utf8').catch(() => '');
