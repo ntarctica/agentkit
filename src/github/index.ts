@@ -2,7 +2,7 @@
 // Agent actions (push, open PR, upload visuals) authenticate as the GitHub App bot; `github setup`
 // uses the human's own token because it changes repository security settings.
 import { execFile } from 'node:child_process';
-import { appendFile, readFile } from 'node:fs/promises';
+import { access, appendFile, readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import { subprocessEnv } from '../eval/agents.ts';
@@ -10,7 +10,17 @@ import type { Client } from './api.ts';
 import { client, listAll } from './api.ts';
 import { installationToken } from './app.ts';
 import type { PrConfig, PrFile, PrReview } from './policy.ts';
-import { DEFAULT_CONFIG, evaluate, missingSections, parseDay, riskTier, YOLO_MAX_DAYS, yoloState } from './policy.ts';
+import {
+  DEFAULT_CONFIG,
+  evaluate,
+  missingSections,
+  parseDay,
+  riskTier,
+  SELF_HOSTED_PROTECTED,
+  YOLO_MAX_DAYS,
+  yoloKeep,
+  yoloState,
+} from './policy.ts';
 
 const execFileP = promisify(execFile);
 const BASE = 'main';
@@ -44,19 +54,32 @@ export async function detectRepo(dir: string): Promise<Repo> {
   return { owner: m[1], name: m[2], githubRemote: true };
 }
 
+// Same test as the CI workflow uses to run pr-policy from the repository's own code.
+async function selfHosted(dir: string): Promise<boolean> {
+  try {
+    await access(join(dir, 'bin', 'agentkit.js'));
+    return /"name":\s*"agentkit"/.test(await readFile(join(dir, 'package.json'), 'utf8'));
+  } catch {
+    return false;
+  }
+}
+
 export async function loadConfig(dir: string): Promise<PrConfig> {
+  let cfg: PrConfig;
   try {
     const raw = JSON.parse(await readFile(join(dir, '.agentkit', 'pr.json'), 'utf8')) as Partial<PrConfig>;
-    return {
+    cfg = {
       bot: raw.bot,
       owners: raw.owners,
       risk: { ...DEFAULT_CONFIG.risk, ...(raw.risk ?? {}) },
       ui: raw.ui ?? DEFAULT_CONFIG.ui,
-      yolo: raw.yolo,
+      yolo: { keep: yoloKeep(raw.yolo) },
     };
   } catch {
-    return DEFAULT_CONFIG;
+    cfg = { ...DEFAULT_CONFIG, yolo: { keep: [] } };
   }
+  if (await selfHosted(dir)) cfg.yolo = { keep: [...(cfg.yolo?.keep ?? []), ...SELF_HOSTED_PROTECTED] };
+  return cfg;
 }
 
 const botLogin = (cfg: PrConfig) => (cfg.bot?.slug ? `${cfg.bot.slug}[bot]` : '');
@@ -468,6 +491,7 @@ const YOLO_USAGE = 'usage: agentkit yolo [<days>d | YYYY-MM-DD | off]';
 // The end date for `agentkit yolo <arg>`, or an error naming the fix. Checked before any request.
 export function yoloUntil(arg: string, now: Date = new Date()): { until: string } | { error: string } {
   const days = /^(\d+)d$/.exec(arg);
+  if (days && Number(days[1]) > YOLO_MAX_DAYS) return { error: `agentkit yolo: ${arg} is more than ${YOLO_MAX_DAYS} days away` };
   const until = days ? new Date(now.getTime() + Number(days[1]) * 86_400_000).toISOString().slice(0, 10) : arg;
   if (!parseDay(until)) return { error: YOLO_USAGE };
   const state = yoloState(until, now);

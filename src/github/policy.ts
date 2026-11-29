@@ -90,7 +90,17 @@ export const YOLO_PROTECTED = [
   'AGENTS.md',
   'CLAUDE.md',
 ];
+// In agentkit's own repository, pr-policy runs the repository's own code from the base branch (see the CI
+// workflow), so the gate's implementation stays gated: a merged change there would judge every later PR.
+export const SELF_HOSTED_PROTECTED = ['src/**', 'bin/**', 'kit/**', 'package.json', 'package-lock.json'];
 export const YOLO_MAX_DAYS = 30;
+
+// pr.json `yolo.keep` as a list of patterns: a single string is one pattern; non-strings are dropped.
+export function yoloKeep(raw: unknown): string[] {
+  const keep = (raw as { keep?: unknown } | null | undefined)?.keep;
+  if (typeof keep === 'string') return [keep];
+  return Array.isArray(keep) ? keep.filter((k): k is string => typeof k === 'string') : [];
+}
 const DAY_MS = 86_400_000;
 const RECORD = /<!--\s*agentkit-review\s+(\{.*?\})\s*-->/s;
 
