@@ -230,9 +230,24 @@ interface ApiPull {
   user: { login: string };
 }
 
+interface ApiFile {
+  filename: string;
+  previous_filename?: string;
+  additions: number;
+  deletions: number;
+}
+
+// A rename is scored by both paths: moving a file out of a high-risk path is itself high risk.
+export function toPrFiles(files: ApiFile[]): PrFile[] {
+  return files.flatMap((f) => [
+    { path: f.filename, additions: f.additions, deletions: f.deletions },
+    ...(f.previous_filename && f.previous_filename !== f.filename ? [{ path: f.previous_filename, additions: 0, deletions: 0 }] : []),
+  ]);
+}
+
 async function pullFacts(gh: Client, owner: string, name: string, n: number, cfg: PrConfig) {
   const { data: pr } = await gh.request<ApiPull>('GET', `/repos/${owner}/${name}/pulls/${n}`);
-  const files = await listAll<{ filename: string; additions: number; deletions: number }>(gh, `/repos/${owner}/${name}/pulls/${n}/files`);
+  const files = await listAll<ApiFile>(gh, `/repos/${owner}/${name}/pulls/${n}/files`);
   const reviews = await listAll<{ user: { login: string; type: string } | null; state: string }>(
     gh,
     `/repos/${owner}/${name}/pulls/${n}/reviews`,
@@ -241,7 +256,7 @@ async function pullFacts(gh: Client, owner: string, name: string, n: number, cfg
     title: pr.title,
     body: pr.body ?? '',
     labels: pr.labels.map((l) => l.name),
-    files: files.map((f) => ({ path: f.filename, additions: f.additions, deletions: f.deletions })),
+    files: toPrFiles(files),
     reviews: reviews
       .filter((r) => r.user)
       .map((r) => ({ login: r.user?.login ?? '', type: r.user?.type ?? 'User', state: r.state }) as PrReview),
