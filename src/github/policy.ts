@@ -60,6 +60,8 @@ export const SECTIONS = ['Summary', 'Risk', 'Brief and design', 'Tests and gates
 export const COMMIT_TYPES = ['feat', 'fix', 'refactor', 'perf', 'test', 'docs', 'build', 'ci', 'chore', 'revert'] as const;
 const TITLE = new RegExp(`^(${COMMIT_TYPES.join('|')})(\\([a-z0-9-]+\\))?!?: \\S`);
 const MAX_TITLE = 72;
+// High risk whatever the config says: a PR must not be able to relax the rules that judge it.
+const ALWAYS_HIGH = ['.agentkit/pr.json'];
 const RECORD = /<!--\s*agentkit-review\s+(\{.*?\})\s*-->/s;
 
 export const DEFAULT_CONFIG: PrConfig = {
@@ -134,7 +136,8 @@ export function parseReviewRecord(body: string): { record: ReviewRecord | null; 
 export function riskTier(input: Pick<PolicyInput, 'files' | 'labels' | 'body' | 'config'>): { tier: 'low' | 'high'; reasons: string[] } {
   const { files, labels, config } = input;
   const reasons: string[] = [];
-  const risky = files.filter((f) => matchesAny(f.path, config.risk.high)).map((f) => f.path);
+  const high = [...config.risk.high, ...ALWAYS_HIGH];
+  const risky = files.filter((f) => matchesAny(f.path, high)).map((f) => f.path);
   if (risky.length)
     reasons.push(`high-risk paths: ${risky.slice(0, 5).join(', ')}${risky.length > 5 ? ` and ${risky.length - 5} more` : ''}`);
   const lines = files.reduce((s, f) => s + f.additions + f.deletions, 0);
