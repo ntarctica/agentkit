@@ -25,7 +25,7 @@ Non-trivial change. Each step has a file in `.agentkit/workflows/`. Read it when
 1. `brief`: Read the intent brief. Ask questions until goal, constraints, non-goals and done-when are unambiguous. No code.
 2. `architecture`: Propose components, interfaces, data flow, boundary changes, alternatives with tradeoffs. Stop. Wait for approval.
 3. `acceptance`: Write failing boundary tests for the approved design. Confirm they fail for the stated reason. Wait for approval.
-4. `execute`: Implement until `verbs/check` and `verbs/contract` pass.
+4. `execute`: Implement until `verbs/check` and `verbs/contract` pass. The agent the human talks to plans, slices and verifies; subagents implement, one slice brief each. One-line or trivial fixes stay inline.
 
 Trivial change (no behavior change, or one obvious fix): go to `execute`.
 Migration (language, framework, infrastructure): `characterize` before `architecture`, `migrate` instead of `execute`.

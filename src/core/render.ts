@@ -115,6 +115,28 @@ async function claudeSettings(dir: string, template: string): Promise<string> {
   return `${JSON.stringify(settings, null, 2)}\n`;
 }
 
+// Claude Code subagents for delegated implementation; one shared body (kit/claude/implementer.md), three model
+// tiers. Aliases, not model IDs, so the tiers follow new model releases.
+const IMPLEMENTERS = [
+  {
+    name: 'implementer',
+    model: 'sonnet',
+    description: 'Implements one slice of an approved design from a slice brief. The default tier for execute work.',
+  },
+  {
+    name: 'implementer-deep',
+    model: 'opus',
+    description:
+      'Implements a slice that touches locking, concurrency, migrations, auth, security or protected paths, or one implementer reported blocked: capability.',
+  },
+  {
+    name: 'implementer-max',
+    model: 'fable',
+    description:
+      'Implements a slice that implementer-deep reported blocked: capability. At most once per slice; after it, a person decides.',
+  },
+];
+
 // CODEOWNERS for the protected harness and policy paths when pr.json names owners. Other high-risk paths are
 // left to pr-policy, which runs from the base branch; covering them here would block yolo-mode merges.
 // Patterns use CODEOWNERS (gitignore) form: a pattern not starting with `**/` is anchored at the repository root.
@@ -168,6 +190,10 @@ export async function render(dir: string, kitDir: string = KIT_DIR, opts: { sha?
     const base = `@AGENTS.md\n\n${await kit('overlays/claude.md')}`;
     put('CLAUDE.md', overlay === null ? base : `${base.trimEnd()}\n\n${overlay.trimEnd()}\n`);
     put('.claude/settings.json', await claudeSettings(dir, await kit('claude/settings.json')));
+    const body = await kit('claude/implementer.md');
+    for (const t of IMPLEMENTERS) {
+      put(`.claude/agents/${t.name}.md`, `---\nname: ${t.name}\ndescription: ${t.description}\nmodel: ${t.model}\n---\n\n${body}`);
+    }
   }
 
   for (const file of await listFiles(join(kitDir, 'bin'), '.ts')) put(`.agentkit/bin/${file}`, await kit(`bin/${file}`));
