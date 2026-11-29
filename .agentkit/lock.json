@@ -54,7 +54,7 @@
     ".githooks/pre-push": "0c9a39edff745c12b0193c3f4844c86589bb98861149038788c43064d3d81b16",
     ".github/ISSUE_TEMPLATE/brief.md": "02c3281e845330afce5389120778a9ebaf6563df8e939fef6104bc1bd67dc729",
     ".github/pull_request_template.md": "37d446b92cf08af698baf54b16e296ac1ca1ef612fa596c0ef31eaf5a4343243",
-    ".github/workflows/agentkit.yml": "442f0d7e7843c7037ca00033edad687c47e3d115091c31bb7db7ecba06c9aa1a",
+    ".github/workflows/agentkit.yml": "688bd7cb65521a0b609bfd38ced152bd6dd393f9cd8c19435592654978a2c440",
     ".vale.ini": "b546da9ecd32124697dbfa674b843d1dd4d691d0de5af0438ca0dbaaf6bd11f6",
     "AGENTS.md": "312826a5aced9544b682b517147a1558594fca2f4b2b47c39a571567855b025d",
     "CLAUDE.md": "08efd557f578e0702f3512da6838d0cf6c19b054798cd5d2f5e9bd358f7c6669"
