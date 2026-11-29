@@ -1,2 +1,4 @@
 #!/usr/bin/env sh
-exec npx tsc -p tsconfig.build.json
+set -e
+. "$(dirname "$0")/_node"
+exec "$bin/tsc" -p tsconfig.build.json

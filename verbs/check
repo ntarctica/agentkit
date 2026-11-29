@@ -1,6 +1,7 @@
 #!/usr/bin/env sh
 set -e
-npx biome check .
-npx tsc --noEmit
+. "$(dirname "$0")/_node"
+"$bin/biome" check .
+"$bin/tsc" --noEmit
 node --test 'test/**/*.test.ts'
 echo "check: ok"

@@ -1,4 +1,5 @@
 #!/usr/bin/env sh
 set -e
-if [ "$1" = "--check" ]; then exec npx biome format .; fi
-exec npx biome format --write .
+. "$(dirname "$0")/_node"
+if [ "$1" = "--check" ]; then exec "$bin/biome" format .; fi
+exec "$bin/biome" format --write .

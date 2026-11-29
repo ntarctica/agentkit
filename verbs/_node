@@ -1,0 +1,6 @@
+# Sourced by verbs. CI runs verbs on a fresh checkout with no node_modules, where
+# `npx biome` / `npx tsc` resolve to unrelated registry packages of the same name.
+# Install from the lockfile instead and call local binaries only.
+root="$(cd "$(dirname "$0")/.." && pwd)"
+[ -d "$root/node_modules" ] || (cd "$root" && npm ci --no-audit --no-fund >&2)
+bin="$root/node_modules/.bin"
