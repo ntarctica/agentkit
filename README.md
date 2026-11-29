@@ -55,7 +55,7 @@ Agents ship every change as a PR from a GitHub App bot (`ship` workflow). One fr
 Setup, once per repository:
 
 1. Create a GitHub App with contents, pull requests and checks permissions. Install it on the repository and download its private key.
-2. Write `~/.config/agentkit/github-app.json`: `{"appId": <id>, "privateKeyPath": "<key.pem>"}`. Run `chmod 600` on the key.
+2. Store the private key in 1Password (`op document create <key>.pem --title "agentkit GitHub App"`) and delete the file. Write `~/.config/agentkit/github-app.json`: `{"clientId": "<Client ID>", "privateKeyRef": "op://<vault>/agentkit GitHub App/<field>"}`. agentkit reads the key with `op read` when it needs a token. Without 1Password, use `"privateKeyPath": "<key.pem>"` on a file with mode 0600.
 3. Add `"bot": {"slug": "<app-slug>"}` and `"owners": ["@<you>"]` to `.agentkit/pr.json` and run `agentkit sync`. This renders `.github/CODEOWNERS` for the high-risk paths.
 4. Merge that change, then run `agentkit github setup`. It uses your own `gh` login to apply the `main` ruleset (with code-owner review when owners are set), squash-only merging, auto-merge, labels and the `pr-assets` branch.
 

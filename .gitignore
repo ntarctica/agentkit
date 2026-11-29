@@ -2,3 +2,6 @@ node_modules/
 dist/
 evals/workdir/
 evals/results/*/transcripts/
+
+# Private keys (GitHub App and others) never belong in the repository.
+*.pem

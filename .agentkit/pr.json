@@ -32,5 +32,9 @@
   },
   "ui": [
     "ui/**"
-  ]
+  ],
+  "bot": {
+	"slug": "ntarctica/agentkit"
+  },
+  "owners": ["@ntarctica"]
 }
