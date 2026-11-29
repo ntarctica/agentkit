@@ -27,6 +27,8 @@ const USAGE = `agentkit <command>
   github token               print a repo token for the agent's GitHub App
   github setup [--dry-run]   ruleset, merge options, labels, pr-assets branch (uses your gh login)
   pr-policy                  CI check for pull requests
+  yolo [<days>d|YYYY-MM-DD|off]  high-risk PRs merge themselves until then, except protected paths
+                             (no argument: show state; uses your gh login)
 
 agent spec: claude:<model> | codex:<model> | cmd:<shell template> | fake:pass|fail|flaky`;
 
@@ -99,6 +101,7 @@ async function main(): Promise<number> {
     case 'pr':
     case 'github':
     case 'pr-policy':
+    case 'yolo':
       return githubCmd(cmd, rest);
     default:
       console.log(USAGE);
@@ -110,6 +113,7 @@ async function githubCmd(cmd: string, [sub, ...args]: string[]): Promise<number>
   const gh = await import('./github/index.ts');
   const dir = process.cwd();
   if (cmd === 'pr-policy') return gh.prPolicy(dir);
+  if (cmd === 'yolo') return gh.yolo(dir, sub);
   if (cmd === 'github' && sub === 'token') return gh.token(dir);
   if (cmd === 'github' && sub === 'setup') return gh.githubSetup(dir, { dryRun: values['dry-run'] });
   if (cmd === 'pr' && sub === 'create')

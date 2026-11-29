@@ -21,12 +21,15 @@ async function withPrConfig(cfg: unknown): Promise<string> {
 
 const RISK = { high: ['.github/**', 'AGENTS.md', '**/migrations/**', 'Dockerfile'], maxLowLines: 400, maxLowFiles: 25 };
 
-test('sync renders CODEOWNERS for every high-risk path and pr.json when owners are set', async () => {
+// Approved change (yolo mode): CODEOWNERS covers the protected harness and policy paths, not every high-risk path;
+// pr-policy enforces approval for the rest from the base branch.
+test('sync renders CODEOWNERS for the protected paths and pr.json when owners are set', async () => {
   const dir = await withPrConfig({ owners: ['@octo', '@acme/leads'], risk: RISK, ui: [] });
   const lines = (await read(dir, '.github/CODEOWNERS')).split('\n').filter((l) => l && !l.startsWith('#'));
-  for (const pattern of ['/.github/**', '/AGENTS.md', '**/migrations/**', '/Dockerfile', '/.agentkit/pr.json']) {
+  for (const pattern of ['/.github/workflows/**', '/.github/CODEOWNERS', '/AGENTS.md', '/verbs/**', '/.agentkit/pr.json']) {
     assert.ok(lines.includes(`${pattern} @octo @acme/leads`), `${pattern}: ${lines.join(' | ')}`);
   }
+  assert.ok(!lines.some((l) => l.startsWith('**/migrations/**')), 'non-protected high-risk path in CODEOWNERS');
 });
 
 test('no CODEOWNERS is rendered without owners', async () => {

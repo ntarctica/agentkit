@@ -75,7 +75,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: read
+      # write: enables auto-merge for high-risk PRs cleared by yolo mode.
+      pull-requests: write
     steps:
       # The base branch, not the PR: the PR must not supply the rules (.agentkit/pr.json) or the code that judge it.
       - uses: actions/checkout@v4
@@ -85,6 +86,8 @@ jobs:
       - name: pr-policy
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          # Set by `agentkit yolo`; a repository variable, so a PR cannot change it.
+          AGENTKIT_YOLO_UNTIL: ${{ vars.AGENTKIT_YOLO_UNTIL }}
         run: |
           if [ -f bin/agentkit.js ] && grep -q '"name": "agentkit"' package.json 2>/dev/null; then
             node bin/agentkit.js pr-policy

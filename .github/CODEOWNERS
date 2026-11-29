@@ -1,28 +1,15 @@
-# Managed by agentkit from .agentkit/pr.json (owners, risk.high). Do not edit.
+# Managed by agentkit from .agentkit/pr.json (owners, yolo.keep). Do not edit.
 # GitHub reads this file from the base branch, so a pull request cannot remove the owner review it requires.
-/.github/** @ntarctica
+/.agentkit/pr.json @ntarctica
+/.agentkit/deps.json @ntarctica
+/.agentkit/lock.json @ntarctica
+/.agentkit/project.md @ntarctica
+/.agentkit/bin/** @ntarctica
+/.agentkit/hooks/** @ntarctica
+/.github/workflows/** @ntarctica
+/.github/CODEOWNERS @ntarctica
 /.githooks/** @ntarctica
-/.agentkit/** @ntarctica
 /.claude/** @ntarctica
+/verbs/** @ntarctica
 /AGENTS.md @ntarctica
 /CLAUDE.md @ntarctica
-/verbs/** @ntarctica
-/mise.toml @ntarctica
-/package.json @ntarctica
-/package-lock.json @ntarctica
-/pnpm-lock.yaml @ntarctica
-/yarn.lock @ntarctica
-/Cargo.toml @ntarctica
-/Cargo.lock @ntarctica
-**/migrations/** @ntarctica
-**/auth/** @ntarctica
-/Dockerfile @ntarctica
-**/Dockerfile @ntarctica
-/infra/** @ntarctica
-/terraform/** @ntarctica
-/kit/** @ntarctica
-/src/github/** @ntarctica
-/src/eval/sandbox.ts @ntarctica
-/src/eval/proxy.ts @ntarctica
-/sandbox/** @ntarctica
-/.agentkit/pr.json @ntarctica

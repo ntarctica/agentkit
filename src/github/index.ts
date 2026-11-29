@@ -10,7 +10,7 @@ import type { Client } from './api.ts';
 import { client, listAll } from './api.ts';
 import { installationToken } from './app.ts';
 import type { PrConfig, PrFile, PrReview } from './policy.ts';
-import { DEFAULT_CONFIG, evaluate, missingSections, riskTier } from './policy.ts';
+import { DEFAULT_CONFIG, evaluate, missingSections, parseDay, riskTier, YOLO_MAX_DAYS, yoloState } from './policy.ts';
 
 const execFileP = promisify(execFile);
 const BASE = 'main';
@@ -52,6 +52,7 @@ export async function loadConfig(dir: string): Promise<PrConfig> {
       owners: raw.owners,
       risk: { ...DEFAULT_CONFIG.risk, ...(raw.risk ?? {}) },
       ui: raw.ui ?? DEFAULT_CONFIG.ui,
+      yolo: raw.yolo,
     };
   } catch {
     return DEFAULT_CONFIG;
@@ -160,7 +161,9 @@ export async function prCreate(dir: string, opts: { title?: string; bodyFile?: s
     );
     console.log('low risk: auto-merge enabled (squash); it merges when every required check passes');
   } else {
-    console.log(`high risk (${reasons.join('; ')}): needs your approval; merge it yourself after approving`);
+    console.log(
+      `high risk (${reasons.join('; ')}): needs your approval; merge it yourself after approving. With yolo on, pr-policy enables auto-merge unless protected paths changed.`,
+    );
   }
   return 0;
 }
@@ -239,6 +242,7 @@ export async function prAssets(dir: string, files: string[], opts: { pr?: string
 
 interface ApiPull {
   number: number;
+  node_id: string;
   title: string;
   body: string | null;
   labels: Array<{ name: string }>;
@@ -278,6 +282,7 @@ async function pullFacts(gh: Client, owner: string, name: string, n: number, cfg
     botLogin: botLogin(cfg),
     author: pr.user.login,
     config: cfg,
+    nodeId: pr.node_id,
   };
 }
 
@@ -295,11 +300,16 @@ export async function prPolicy(dir: string): Promise<number> {
   }
   const [owner, name] = event.repository.full_name.split('/');
   const cfg = await loadConfig(dir);
-  const result = evaluate(await pullFacts(client(tok), owner, name, event.pull_request.number, cfg));
+  const gh = client(tok);
+  const facts = await pullFacts(gh, owner, name, event.pull_request.number, cfg);
+  // The workflow passes the repository variable set by `agentkit yolo`; a PR cannot change it.
+  const result = evaluate({ ...facts, yoloUntil: process.env.AGENTKIT_YOLO_UNTIL });
   const lines = [
     '## pr-policy',
     '',
     `Risk tier: **${result.tier}**${result.reasons.length ? ` (${result.reasons.join('; ')})` : ''}`,
+    '',
+    `Yolo: ${result.yolo.reason}. Merge: ${result.merge === 'auto' ? 'automatic when checks pass' : 'needs a person'}.`,
     '',
     result.ok ? 'All checks pass.' : 'Failures:',
     ...result.failures.map((f) => `- ${f}`),
@@ -308,6 +318,18 @@ export async function prPolicy(dir: string): Promise<number> {
   const text = lines.join('\n');
   if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, text);
   console.log(text);
+  // `pr create` enables auto-merge for low risk; a high-risk PR cleared by yolo gets it here.
+  if (result.ok && result.tier === 'high' && result.merge === 'auto') {
+    try {
+      await gh.graphql(
+        'mutation($id: ID!) { enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: SQUASH }) { pullRequest { number } } }',
+        { id: facts.nodeId },
+      );
+      console.log('pr-policy: yolo: auto-merge enabled (squash)');
+    } catch (e) {
+      console.log(`pr-policy: yolo: could not enable auto-merge: ${(e as Error).message}`);
+    }
+  }
   return result.ok ? 0 : 1;
 }
 
@@ -435,5 +457,55 @@ export async function githubSetup(dir: string, opts: { dryRun?: boolean }): Prom
   if (!plan.length)
     console.log(`github setup: ${repo.owner}/${repo.name} already matches (ruleset, merge options, labels, ${ASSETS_BRANCH})`);
   for (const p of plan) console.log(`github setup: ${verb} ${p}`);
+  return 0;
+}
+
+// ---- yolo ----
+
+const YOLO_VAR = 'AGENTKIT_YOLO_UNTIL';
+const YOLO_USAGE = 'usage: agentkit yolo [<days>d | YYYY-MM-DD | off]';
+
+// The end date for `agentkit yolo <arg>`, or an error naming the fix. Checked before any request.
+export function yoloUntil(arg: string, now: Date = new Date()): { until: string } | { error: string } {
+  const days = /^(\d+)d$/.exec(arg);
+  const until = days ? new Date(now.getTime() + Number(days[1]) * 86_400_000).toISOString().slice(0, 10) : arg;
+  if (!parseDay(until)) return { error: YOLO_USAGE };
+  const state = yoloState(until, now);
+  if (state.active) return { until };
+  if (/expired/.test(state.reason)) return { error: `agentkit yolo: ${until} is in the past` };
+  return { error: `agentkit yolo: ${until} is more than ${YOLO_MAX_DAYS} days away` };
+}
+
+// Sets the repository variable pr-policy reads. Uses your own token: the agent's app has no access to variables.
+export async function yolo(dir: string, arg?: string): Promise<number> {
+  let until: string | null = null;
+  if (arg !== undefined && arg !== 'off') {
+    const parsed = yoloUntil(arg);
+    if ('error' in parsed) {
+      console.error(parsed.error);
+      return 1;
+    }
+    until = parsed.until;
+  }
+  const repo = await detectRepo(dir);
+  const gh = client(await userToken());
+  const path = `/repos/${repo.owner}/${repo.name}/actions/variables`;
+  const current = await gh.request<{ value?: string }>('GET', `${path}/${YOLO_VAR}`, undefined, { allow: [404] });
+  const value = current.status === 200 ? (current.data?.value ?? null) : null;
+
+  if (arg === undefined) {
+    console.log(`${repo.owner}/${repo.name}: ${yoloState(value).reason}`);
+    return 0;
+  }
+  if (arg === 'off') {
+    if (value !== null) await gh.request('DELETE', `${path}/${YOLO_VAR}`);
+    console.log(`${repo.owner}/${repo.name}: yolo is off; high-risk PRs wait for your approval`);
+    return 0;
+  }
+  if (value === null) await gh.request('POST', path, { name: YOLO_VAR, value: until });
+  else await gh.request('PATCH', `${path}/${YOLO_VAR}`, { name: YOLO_VAR, value: until });
+  console.log(
+    `${repo.owner}/${repo.name}: yolo is on until ${until}; high-risk PRs merge when checks pass unless they touch protected paths. Open PRs pick it up on their next pr-policy run.`,
+  );
   return 0;
 }

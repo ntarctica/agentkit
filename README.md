@@ -56,10 +56,14 @@ Setup, once per repository:
 
 1. Create a GitHub App with repository permissions Contents (read and write), Pull requests (read and write), Workflows (read and write) and Checks (read). Workflows lets the bot push changes to `.github/workflows`; those paths are code-owned, so they still need your approval. Turn the webhook off. Install the app on the repository and download its private key.
 2. Store the private key in 1Password (`op document create <key>.pem --title "agentkit GitHub App"`) and delete the file. Write `~/.config/agentkit/github-app.json`: `{"clientId": "<Client ID>", "privateKeyRef": "op://<vault>/agentkit GitHub App/<field>"}`. agentkit reads the key with `op read` when it needs a token. Without 1Password, use `"privateKeyPath": "<key.pem>"` on a file with mode 0600.
-3. Add `"bot": {"slug": "<app-slug>"}` and `"owners": ["@<you>"]` to `.agentkit/pr.json` and run `agentkit sync`. This renders `.github/CODEOWNERS` for the high-risk paths.
+3. Add `"bot": {"slug": "<app-slug>"}` and `"owners": ["@<you>"]` to `.agentkit/pr.json` and run `agentkit sync`. This renders `.github/CODEOWNERS` for the protected harness and policy paths.
 4. Merge that change, then run `agentkit github setup`. It uses your own `gh` login to apply the `main` ruleset (with code-owner review when owners are set), squash-only merging, auto-merge, labels and the `pr-assets` branch.
 
-Code owners are what make high risk enforceable. A PR runs the CI workflow from its own branch, so a PR that edits `.github/workflows` could fake the `pr-policy` check. GitHub reads `CODEOWNERS` from the base branch and requires an owner's approval for those paths regardless.
+Code owners are what make high risk enforceable. A PR runs the CI workflow from its own branch, so a PR that edits `.github/workflows` could fake the `pr-policy` check. GitHub reads `CODEOWNERS` from the base branch and requires an owner's approval for the protected paths (workflows, hooks, verbs, agent settings, `AGENTS.md`, `.agentkit/` policy files) regardless. `pr-policy` runs from the base branch and requires approval for the other high-risk paths.
+
+### Yolo mode
+
+`agentkit yolo 7d` (or `agentkit yolo 2026-12-06`) lets high-risk PRs merge themselves when checks pass, until the end of that day (UTC, at most 30 days ahead). PRs that touch protected paths still wait for you. `agentkit yolo` shows the state; `agentkit yolo off` ends it. The command sets the repository variable `AGENTKIT_YOLO_UNTIL` with your `gh` login; `pr-policy` reads it and enables auto-merge. Add project-specific paths that must stay gated to `"yolo": {"keep": [...]}` in `.agentkit/pr.json`. Open PRs pick up a change on their next `pr-policy` run.
 
 Limit: the agent can still reach your own `gh` login on the same machine. Deny rules stop accidental approvals and merges, not deliberate misuse. Full separation needs an agent environment without your token.
 

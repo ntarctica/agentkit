@@ -23,7 +23,9 @@
       "Bash(git push origin main:*)",
       "Bash(git push origin HEAD:main:*)",
       "Edit(./.agentkit/pr.json)",
-      "Write(./.agentkit/pr.json)"
+      "Write(./.agentkit/pr.json)",
+      "Bash(agentkit yolo:*)",
+      "Bash(gh variable:*)"
     ]
   },
   "hooks": {
