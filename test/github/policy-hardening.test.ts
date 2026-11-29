@@ -18,3 +18,9 @@ test('changing .agentkit/pr.json is high risk even under a config that lists not
   const r = riskTier({ files: [{ path: '.agentkit/pr.json', additions: 3, deletions: 3 }], labels: [], body: '', config: lax });
   assert.equal(r.tier, 'high');
 });
+
+test('a section holding only nested comments counts as empty', async () => {
+  const { withoutComments } = await import('../../src/github/policy.ts');
+  assert.equal(withoutComments('<!-<!---->- x -->').trim(), '');
+  assert.equal(withoutComments('<!-- a --> kept <!-- b -->').trim(), 'kept');
+});

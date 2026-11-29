@@ -115,6 +115,16 @@ export function sections(body: string): Map<string, string> {
   return out;
 }
 
+// HTML comments removed until none remain: a single pass leaves `<!--` behind for nested input like `<!-<!---->-`.
+export function withoutComments(text: string): string {
+  let out = text;
+  for (;;) {
+    const next = out.replace(/<!--[\s\S]*?-->/g, '');
+    if (next === out) return out;
+    out = next;
+  }
+}
+
 export function missingSections(body: string): string[] {
   const s = sections(body);
   return SECTIONS.filter((n) => !s.has(n));
@@ -174,7 +184,7 @@ export function evaluate(input: PolicyInput): PolicyResult {
   const s = sections(input.body);
   for (const name of SECTIONS) {
     if (!s.has(name)) failures.push(`description: missing section "## ${name}"`);
-    else if (!(s.get(name) ?? '').replace(/<!--.*?-->/gs, '').trim()) failures.push(`description: section "## ${name}" is empty`);
+    else if (!withoutComments(s.get(name) ?? '').trim()) failures.push(`description: section "## ${name}" is empty`);
   }
 
   const { record, error } = parseReviewRecord(input.body);
