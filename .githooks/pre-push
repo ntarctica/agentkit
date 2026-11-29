@@ -17,3 +17,4 @@ gate() {
 }
 
 gate contract || exit 1
+gate audit || exit 1

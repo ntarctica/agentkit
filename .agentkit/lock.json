@@ -2,8 +2,11 @@
   "config": "default",
   "files": {
     ".agentkit/.gitignore": "298f44c0ef2808da229bb7253e7b213bc7b80b15ba530141bda45d41ff6433d9",
+    ".agentkit/bin/deps.ts": "4603cfebd6f501a69902a5b45a09f48da36cfc802b81e10167b2b7afbbb10f8c",
+    ".agentkit/bin/package.json": "5a065fe7d8eab2a582f428e11c2ea63aaf70607a54f69cfd5c711b5c53d91b32",
     ".agentkit/hooks/post-edit.sh": "09f852b3faee22edacc37d3cc18822de7190df33939867b874799599d1bd1960",
-    ".agentkit/hooks/stop-gate.sh": "e8a0a131c40e67b52bdcf25664fa600a99019fc37557aad178008ef37fb8fd85",
+    ".agentkit/hooks/pre-bash.sh": "5f909199c565c7ad88b8bd18af27be1a184b041a30f16ad50072296a042aca7f",
+    ".agentkit/hooks/stop-gate.sh": "c8997c9c1b94d7f9679bf100857948df98908d0818013c6318f4945d78a06672",
     ".agentkit/vale/Terse/Exclamation.yml": "53c822f0a19f4630d5360fb909ed5cc0334fc49e2173678732c08ce0a3765b7e",
     ".agentkit/vale/Terse/Filler.yml": "6b09f30d79fe497020578b7658793266458f86c016ce310ea3ec7b610005e98b",
     ".agentkit/vale/Terse/Hedging.yml": "36da37b9a27e6e6d74a92776dc5227b070d55b0c8a3e07a4332aefaf36a8f2ed",
@@ -23,7 +26,7 @@
     ".agents/skills/execute/SKILL.md": "368ac3e9e2076f89fde0440927738b87bb4ac9fb1ad40bcd50fd3035ee7e3828",
     ".agents/skills/migrate/SKILL.md": "5df6e1a1be55fd16702a6a6403eea970c19528406a0c6a58f64430559a2c494d",
     ".agents/skills/retro/SKILL.md": "5fbc20e61301b85d98c66b6613992cd17762554f69617b9c7754f201de550272",
-    ".claude/settings.json": "f58b7c9e9f81de754d114de1c40fd84ac67cb2b2ffc3aeb32261960e86f823d7",
+    ".claude/settings.json": "33fa6c3b05dbdd2b5972c155afb39600ec3db91e14362c63a2361dc71c0be48d",
     ".claude/skills/acceptance/SKILL.md": "93d5393a12a8bb96ade69804dc675fdf5f7492e9892878af8e3478ef8cf2c8f7",
     ".claude/skills/architecture/SKILL.md": "9eb6d4bf0e844e9c2ca65d1c65cd50b39e98abb09be8faf9c28a7c8faf48786d",
     ".claude/skills/brief/SKILL.md": "98be02736bcf16de57ce33e4e083df397a928bda18d69486ef423872cf1ff115",
@@ -31,17 +34,17 @@
     ".claude/skills/execute/SKILL.md": "368ac3e9e2076f89fde0440927738b87bb4ac9fb1ad40bcd50fd3035ee7e3828",
     ".claude/skills/migrate/SKILL.md": "5df6e1a1be55fd16702a6a6403eea970c19528406a0c6a58f64430559a2c494d",
     ".claude/skills/retro/SKILL.md": "5fbc20e61301b85d98c66b6613992cd17762554f69617b9c7754f201de550272",
-    ".githooks/pre-commit": "88ff56d573c63a084f41af9cf0bc917dc4920216779d89ffc4aa1021d476e222",
-    ".githooks/pre-push": "284ecf1e371e183e6010ae7ae47d353eb52faf551b9ae619c1d9085205fab6eb",
+    ".githooks/pre-commit": "9dda73af03a28bfd172b6dfdea91c74cb7b0d58be6136c120561ba34982158b1",
+    ".githooks/pre-push": "0c9a39edff745c12b0193c3f4844c86589bb98861149038788c43064d3d81b16",
     ".github/ISSUE_TEMPLATE/brief.md": "02c3281e845330afce5389120778a9ebaf6563df8e939fef6104bc1bd67dc729",
     ".github/pull_request_template.md": "3f388b7e48634dd03f2f28533c4958b7a1fb097d5b82e67b3a0a51d995215df1",
-    ".github/workflows/agentkit.yml": "d9d93e6d8b6f6642d5a4c3cff52ee6a06aee0f795e5ed1cc69be70e51f521285",
+    ".github/workflows/agentkit.yml": "83b1f0b9b2bfbc4ff6d9361586c4f49893ce49f620de92b79b01f4b129557c97",
     ".vale.ini": "b546da9ecd32124697dbfa674b843d1dd4d691d0de5af0438ca0dbaaf6bd11f6",
-    "AGENTS.md": "cbaf751cc6199b12eb10adecc44e734bcd69d37e910025085a8d416ce33fc44e",
-    "CLAUDE.md": "7d420d07e415666764155a19faa5e9308da316f970e9e307705c45c961bd27ca"
+    "AGENTS.md": "5b4a1988eba02862547cae87bb4294870feb2d733c3baf601a019a3bf2ffd485",
+    "CLAUDE.md": "405c8c42190025b8b4d3abb13622520e426d8791c487ab8a34b892eec0d0bf06"
   },
   "kit": {
-    "sha": "3612165386b574a88f4dd72e30e1d2a3a0640ff5",
+    "sha": "41beafbda081844cac89b2a420225a1f43e506c1",
     "version": "0.1.0"
   }
 }

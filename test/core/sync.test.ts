@@ -39,6 +39,7 @@ test('init creates managed files, project-owned stubs and lock', async () => {
   }
   for (const v of VERBS) {
     assert.ok(await isExecutable(dir, `verbs/${v}`));
+    if (v === 'audit') continue; // ships implemented; covered by test/contract/deps.test.ts
     assert.match(await read(dir, `verbs/${v}`), new RegExp(`agentkit: unimplemented verbs/${v}`));
   }
 
@@ -211,7 +212,15 @@ test('status reports verb states and drift', async () => {
   assert.equal(s.managed, true);
   assert.equal(s.current, true);
   assert.equal(typeof s.kitVersion, 'string');
-  assert.deepEqual(s.verbs, { fmt: 'stub', check: 'implemented', test: 'stub', contract: 'stub', build: 'stub', run: 'missing' });
+  assert.deepEqual(s.verbs, {
+    fmt: 'stub',
+    check: 'implemented',
+    test: 'stub',
+    contract: 'stub',
+    audit: 'implemented',
+    build: 'stub',
+    run: 'missing',
+  });
 
   await appendFile(join(dir, 'AGENTS.md'), 'x\n');
   const drifted = await status(dir);

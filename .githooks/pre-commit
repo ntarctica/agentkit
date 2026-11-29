@@ -2,6 +2,14 @@
 # Managed by agentkit. Do not edit.
 cd "$(git rev-parse --show-toplevel)" || exit 1
 
+run() {
+  if command -v mise >/dev/null 2>&1 && [ -f mise.toml ]; then
+    mise exec -- "$@"
+  else
+    "$@"
+  fi
+}
+
 gate() {
   verb=$1
   shift
@@ -9,12 +17,13 @@ gate() {
     echo "agentkit: warning: verbs/$verb is a stub; skipped" >&2
     return 0
   fi
-  if command -v mise >/dev/null 2>&1 && [ -f mise.toml ]; then
-    mise exec -- "verbs/$verb" "$@"
-  else
-    "verbs/$verb" "$@"
-  fi
+  run "verbs/$verb" "$@"
 }
+
+# Dependency policy, independent of project verbs. Offline.
+if [ -f package.json ]; then
+  run node .agentkit/bin/deps.ts check || exit 1
+fi
 
 gate fmt --check || exit 1
 gate check || exit 1

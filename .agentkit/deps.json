@@ -1,0 +1,11 @@
+{
+  "npm": {
+    "allow": [
+      "@biomejs/biome",
+      "@types/node",
+      "typescript"
+    ]
+  },
+  "minReleaseAgeDays": 7,
+  "exceptions": []
+}

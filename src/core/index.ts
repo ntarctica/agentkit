@@ -1,12 +1,17 @@
 import { execFile } from 'node:child_process';
 import { chmod, mkdir, readdir, readFile, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { KIT_DIR } from '../paths.ts';
 import type { DriftEntry, Lock, ProjectStatus, SyncOptions, SyncResult, Verb, VerbState } from '../types.ts';
 import { VERBS } from '../types.ts';
 import { LOCK_PATH, readLock, readOptional, sha256, stableJson } from './lock.ts';
 import type { FileMode } from './render.ts';
 import { CONFIG_PATH, kitInfo, PROJECT_PATH, render, STUB_MARKER, substitute } from './render.ts';
+
+const execFileP = promisify(execFile);
+const DEPS_SCRIPT = '.agentkit/bin/deps.ts';
+const DEPS_CONFIG = '.agentkit/deps.json';
 
 const exists = (path: string): Promise<boolean> =>
   stat(path).then(
@@ -40,6 +45,8 @@ async function projectOwned(kitDir: string): Promise<Map<string, { content: stri
   out.set(CONFIG_PATH, { content: await stub('config.json'), mode: 0o644 });
   const verb = await stub('verb');
   for (const v of VERBS) out.set(`verbs/${v}`, { content: substitute(verb, { verb: v }), mode: 0o755 });
+  // Stack-independent: the audit verb works without project edits.
+  out.set('verbs/audit', { content: await stub('audit'), mode: 0o755 });
   out.set('mise.toml', { content: await stub('mise.toml'), mode: 0o644 });
   out.set('.devcontainer/devcontainer.json', { content: await stub('devcontainer.json'), mode: 0o644 });
   return out;
@@ -60,6 +67,11 @@ export async function init(dir: string, opts: SyncOptions = {}): Promise<SyncRes
     });
   }
   const result = await sync(root, opts);
+  // The allowlist is seeded by the rendered deps.ts so its format has one implementation.
+  if (!opts.dryRun && !(await exists(join(root, DEPS_CONFIG)))) {
+    await execFileP(process.execPath, [join(root, DEPS_SCRIPT), 'init'], { cwd: root });
+    created.push(DEPS_CONFIG);
+  }
   return { ...result, written: [...created, ...result.written] };
 }
 

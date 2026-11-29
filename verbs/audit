@@ -1,0 +1,8 @@
+#!/bin/sh
+# Dependency policy and vulnerability audit. Network. See AGENTS.md, Dependencies.
+cd "$(dirname "$0")/.." || exit 1
+if [ ! -f package.json ]; then
+  echo "audit: no supported manifest"
+  exit 0
+fi
+exec node .agentkit/bin/deps.ts audit

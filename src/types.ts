@@ -1,6 +1,6 @@
 // Shared contracts. src/core, src/eval and src/ui code against these; change only with all three in view.
 
-export const VERBS = ['fmt', 'check', 'test', 'contract', 'build', 'run'] as const;
+export const VERBS = ['fmt', 'check', 'test', 'contract', 'audit', 'build', 'run'] as const;
 export type Verb = (typeof VERBS)[number];
 export type VerbState = 'implemented' | 'stub' | 'missing';
 

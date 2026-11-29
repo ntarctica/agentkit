@@ -12,6 +12,7 @@ const verbs: ProjectStatus['verbs'] = {
   fmt: 'implemented',
   check: 'implemented',
   test: 'implemented',
+  audit: 'implemented',
   contract: 'stub',
   build: 'implemented',
   run: 'missing',

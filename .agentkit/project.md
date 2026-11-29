@@ -13,3 +13,4 @@ agentkit: CLI that syncs agent harness files into projects, runs evals, serves a
 - Strict ownership: managed files are overwritten on sync, never merged. Project content lives in project-owned files.
 - AGENTS.md is canonical. Tool files (CLAUDE.md, skills, settings) are generated from kit + overlays.
 - Gates are deterministic: git hooks and CI call verbs. Tool-specific hooks are accelerators only.
+- Dependency policy is enforced by managed `.agentkit/bin/deps.ts`, called from managed hooks and CI, not from project verbs. Allowlist is project-owned `.agentkit/deps.json`.
