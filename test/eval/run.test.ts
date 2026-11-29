@@ -108,6 +108,30 @@ test('mine, run, load, report end-to-end', async () => {
   assert.ok(rep.comparisons.every((c) => !c.significant)); // one task: never significant
 });
 
+test('git hook environment does not leak into mining or trials', async () => {
+  // `git commit -a` runs hooks with GIT_INDEX_FILE pointing at a temporary index of the caller's repo.
+  const bogus = join(root, 'caller-index');
+  const saved = { GIT_INDEX_FILE: process.env.GIT_INDEX_FILE, GIT_DIR: process.env.GIT_DIR };
+  process.env.GIT_INDEX_FILE = bogus;
+  process.env.GIT_DIR = join(root, 'caller.git');
+  try {
+    const dir = join(root, 'evals-hookenv');
+    await mineTask({ repo, commit: sha, evalsDir: dir, graderCmd: 'test -f FAKE_PASS', id: 'hookenv' });
+    const meta = await runEval({ evalsDir: dir, agents: [parseAgent('fake:pass')], configs: ['none'], trials: 1 });
+    const { records } = await loadRun(dir, meta.runId);
+    assert.deepEqual(
+      records.map((r) => [r.pass, r.error]),
+      [[true, undefined]],
+    );
+    assert.equal(existsSync(bogus), false);
+  } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});
+
 test('trial errors are recorded, not thrown', async () => {
   const dir = join(root, 'evals-bad');
   const task = await mineTask({ repo, commit: sha, evalsDir: dir, graderCmd: 'true', id: 'bad' });

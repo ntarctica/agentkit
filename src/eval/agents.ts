@@ -28,6 +28,33 @@ export function parseAgent(spec: string): AgentSpec {
 
 export const shq = (s: string): string => `'${s.replaceAll("'", "'\\''")}'`;
 
+// `git rev-parse --local-env-vars`. Git sets these for hooks (e.g. GIT_INDEX_FILE under `commit -a`).
+// Inherited by eval subprocesses, they redirect git in a trial workdir to the caller's repository.
+const GIT_LOCAL_ENV = [
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_CONFIG',
+  'GIT_CONFIG_PARAMETERS',
+  'GIT_CONFIG_COUNT',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_IMPLICIT_WORK_TREE',
+  'GIT_GRAFT_FILE',
+  'GIT_INDEX_FILE',
+  'GIT_NO_REPLACE_OBJECTS',
+  'GIT_REPLACE_REF_BASE',
+  'GIT_PREFIX',
+  'GIT_SHALLOW_FILE',
+  'GIT_COMMON_DIR',
+];
+
+export function subprocessEnv(extra: NodeJS.ProcessEnv = {}, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env = { ...base, ...extra };
+  for (const k of GIT_LOCAL_ENV) delete env[k];
+  for (const k of Object.keys(env)) if (/^GIT_CONFIG_(KEY|VALUE)_\d+$/.test(k)) delete env[k];
+  return env;
+}
+
 export interface ShellResult {
   exit: number | null; // null: killed by signal (incl. timeout)
   timedOut: boolean;
@@ -46,7 +73,7 @@ export function runShell(
     const t0 = performance.now();
     const child = spawn('sh', ['-c', cmd], {
       cwd: opts.cwd,
-      env: opts.env ?? process.env,
+      env: subprocessEnv({}, opts.env ?? process.env),
       detached: true,
       stdio: ['ignore', out, out],
     });

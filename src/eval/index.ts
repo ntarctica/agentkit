@@ -5,7 +5,7 @@ import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { KIT_DIR } from '../paths.ts';
 import type { AgentSpec, CellStats, Comparison, CoreApi, EvalApi, RunMeta, Task, TrialRecord } from '../types.ts';
-import { FAKE_MARKER, runAgent, runShell } from './agents.ts';
+import { FAKE_MARKER, runAgent, runShell, subprocessEnv } from './agents.ts';
 import { bootstrapPairedDiff, median, passAtK, passHatK, wilson } from './stats.ts';
 
 const execFileP = promisify(execFile);
@@ -31,7 +31,7 @@ const GIT_ENV = {
 };
 
 async function git(args: string[], cwd?: string): Promise<string> {
-  const { stdout } = await execFileP('git', args, { cwd, maxBuffer: MAX_BUF, env: { ...process.env, ...GIT_ENV } });
+  const { stdout } = await execFileP('git', args, { cwd, maxBuffer: MAX_BUF, env: subprocessEnv(GIT_ENV) });
   return stdout;
 }
 
@@ -101,7 +101,11 @@ export const mineTask: EvalApi['mineTask'] = async ({ repo, commit, evalsDir, gr
   for (const f of graderFiles) {
     let buf: Buffer;
     try {
-      const r = await execFileP('git', ['-C', repo, 'show', `${sha}:${f}`], { encoding: 'buffer', maxBuffer: MAX_BUF });
+      const r = await execFileP('git', ['-C', repo, 'show', `${sha}:${f}`], {
+        encoding: 'buffer',
+        maxBuffer: MAX_BUF,
+        env: subprocessEnv(),
+      });
       buf = r.stdout;
     } catch {
       continue; // deleted by the commit: stays in graderFiles so it is absent at grading time
