@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2
       - name: verify managed files
-        run: mise x node@lts -- npx -y github:ntarctica/agentkit#9dc0c8b909811abb4b801f734712aa5e84b9b740 verify
+        run: mise x node@lts -- npx -y github:ntarctica/agentkit#4f50c5a5bb16606e2528f935094d278da95c9017 verify
       - name: dependency policy
         run: |
           if [ -f package.json ] || [ -f Cargo.toml ]; then

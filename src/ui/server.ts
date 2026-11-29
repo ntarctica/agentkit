@@ -3,7 +3,7 @@ import { readFile, realpath, stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createServer } from 'node:http';
 import { extname, join, resolve, sep } from 'node:path';
-import type { AgentSpec, CoreApi, EvalApi, RunMeta, TrialRecord } from '../types.ts';
+import type { AgentSpec, ArchApi, CoreApi, EvalApi, RunMeta, TrialRecord } from '../types.ts';
 
 export interface HandlerDeps {
   core: CoreApi;
@@ -13,6 +13,8 @@ export interface HandlerDeps {
   uiDir: string;
   // Defaults to parseAgent from ../eval/agents.ts, loaded on first use.
   parseAgent?: (spec: string) => AgentSpec;
+  // Defaults to ../arch/index.ts, loaded on first use.
+  arch?: ArchApi;
 }
 
 const MIME: Record<string, string> = {
@@ -135,6 +137,11 @@ export function createHandler(deps: HandlerDeps): (req: IncomingMessage, res: Se
   const clients = new Set<ServerResponse>();
   let busy = false;
   let parseAgent = deps.parseAgent;
+  let arch = deps.arch;
+  const archApi = async (): Promise<ArchApi> => {
+    arch ??= (await import('../arch/index.ts')) as ArchApi;
+    return arch;
+  };
 
   function broadcast(event: string, data: unknown): void {
     const frame = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -267,6 +274,17 @@ export function createHandler(deps: HandlerDeps): (req: IncomingMessage, res: Se
         const body = await readJsonBody(req);
         if (c === 'init') return sendJson(res, 200, await core.init(dir));
         return sendJson(res, 200, await core.sync(dir, { force: body.force === true }));
+      }
+      if (c === 'architecture' && isGet) {
+        const dir = await projectDir(b);
+        const api = await archApi();
+        if (n === 4) return sendJson(res, 200, await api.view(dir));
+        if (n === 5 && d === 'history') return sendJson(res, 200, await api.history(dir));
+        if (n === 6 && d === 'parts') {
+          const detail = await api.partDetail(dir, seg[5]);
+          if (!detail) throw new HttpError(404, `part "${seg[5]}" not found`);
+          return sendJson(res, 200, detail);
+        }
       }
     }
 

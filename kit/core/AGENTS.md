@@ -30,6 +30,7 @@ Non-trivial change. Each step has a file in `.agentkit/workflows/`. Read it when
 Trivial change (no behavior change, or one obvious fix): go to `execute`.
 Migration (language, framework, infrastructure): `characterize` before `architecture`, `migrate` instead of `execute`.
 Session went badly: `retro`.
+System map (`.agentkit/architecture.json`) missing or out of date: `map`. Design changes that add, remove or rewire parts update the map through `architecture`.
 
 Plans are session-scoped. Do not commit plan files. Durable decisions go in `.agentkit/project.md` under Decisions.
 

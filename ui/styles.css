@@ -34,6 +34,31 @@
   }
 }
 
+/* Part kinds on the architecture map. */
+:root {
+  --k-human: #8a3fc0;
+  --k-app: #2563c9;
+  --k-agent: #b8327a;
+  --k-service: #4f46c8;
+  --k-job: #a0620a;
+  --k-queue: #12807f;
+  --k-store: #0f7a4a;
+  --k-external: #63666b;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --k-human: #c68cf0;
+    --k-app: #6fa8ff;
+    --k-agent: #f08ac0;
+    --k-service: #9a94f5;
+    --k-job: #e0a54a;
+    --k-queue: #5cc7c7;
+    --k-store: #4fbf8a;
+    --k-external: #9a9ea5;
+  }
+}
+
 * {
   box-sizing: border-box;
 }
@@ -921,4 +946,312 @@ td.heat.none {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ---- architecture view ---- */
+
+.archbar {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.timeline {
+  flex: 1;
+  min-width: 260px;
+  font-size: 13px;
+}
+
+.timeline input[type="range"] {
+  width: 100%;
+}
+
+.timeline .decisions {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.archgrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .archgrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.canvas {
+  overflow-x: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.archmap {
+  display: block;
+  max-width: none;
+}
+
+.archmap .node {
+  cursor: pointer;
+}
+
+.archmap .node rect:first-of-type {
+  fill: var(--surface);
+  stroke: var(--line);
+  stroke-width: 1.5;
+}
+
+.archmap .node .stripe {
+  stroke: none;
+}
+
+.archmap .node-name {
+  font: 600 13px var(--ui);
+  fill: var(--text);
+}
+
+.archmap .node-kind {
+  font: 11px var(--mono);
+  fill: var(--dim);
+}
+
+.archmap .kind-human .stripe {
+  fill: var(--k-human);
+}
+.archmap .kind-app .stripe {
+  fill: var(--k-app);
+}
+.archmap .kind-agent .stripe {
+  fill: var(--k-agent);
+}
+.archmap .kind-service .stripe {
+  fill: var(--k-service);
+}
+.archmap .kind-job .stripe {
+  fill: var(--k-job);
+}
+.archmap .kind-queue .stripe {
+  fill: var(--k-queue);
+}
+.archmap .kind-store .stripe {
+  fill: var(--k-store);
+}
+.archmap .kind-external .stripe,
+.archmap .kind-other .stripe {
+  fill: var(--k-external);
+}
+
+.archmap .edge {
+  cursor: pointer;
+}
+
+.archmap .edge .line {
+  fill: none;
+  stroke: var(--dim);
+  stroke-width: 1.5;
+}
+
+.archmap .edge .hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12;
+}
+
+.archmap .arrowhead {
+  fill: var(--dim);
+}
+
+.archmap .edge-label {
+  opacity: 0;
+  font: 10px var(--mono);
+  fill: var(--dim);
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 3px;
+}
+
+.archmap .selected rect:first-of-type,
+.archmap .active rect:first-of-type {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+
+.archmap .edge.selected .line,
+.archmap .edge.active .line {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+
+/* Link labels only where attention is: hover, selection, the active flow step. */
+.archmap .edge:hover .edge-label,
+.archmap .edge.selected .edge-label,
+.archmap .edge.active .edge-label {
+  opacity: 1;
+}
+
+.seg button.fit {
+  margin-left: 12px;
+}
+
+.archmap .faded {
+  opacity: 0.25;
+}
+
+.archmap .visited {
+  opacity: 0.6;
+}
+
+.archmap .added rect:first-of-type,
+.archmap .edge.added .line {
+  stroke: var(--pass);
+  stroke-width: 2.5;
+}
+
+.archmap .changed rect:first-of-type,
+.archmap .edge.changed .line {
+  stroke: var(--warn);
+  stroke-width: 2.5;
+}
+
+.archmap .removed rect:first-of-type,
+.archmap .edge.removed .line {
+  stroke: var(--fail);
+  stroke-dasharray: 5 4;
+}
+
+.archmap .removed {
+  opacity: 0.6;
+}
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+
+.panel h2 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+
+.panel h3 {
+  margin: 14px 0 4px;
+  font-size: 12px;
+  color: var(--dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.panel ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.panel .paths,
+.panel .commits,
+.panel .flows {
+  list-style: none;
+  padding-left: 0;
+}
+
+.panel .flows li {
+  margin: 4px 0;
+}
+
+.panel .buttons {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+
+.panel .steps li {
+  margin: 4px 0;
+}
+
+.panel .steps button.link {
+  display: block;
+  width: 100%;
+}
+
+.panel .steps li.current {
+  font-weight: 600;
+}
+
+.panel .steps li.done {
+  color: var(--dim);
+}
+
+.panel .step-note {
+  font-size: 14px;
+}
+
+button.link {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.banner {
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
+.banner.warn {
+  color: var(--warn);
+}
+
+.banner.bad {
+  color: var(--fail);
+}
+
+.banner ul,
+.banner p {
+  color: var(--text);
+}
+
+.legend .sw {
+  display: inline-block;
+  width: 14px;
+  height: 10px;
+  border: 2px solid;
+  vertical-align: middle;
+}
+
+.legend .sw.added {
+  border-color: var(--pass);
+}
+
+.legend .sw.changed {
+  border-color: var(--warn);
+}
+
+.legend .sw.removed {
+  border-color: var(--fail);
+  border-style: dashed;
+}
+
+.badge.proposal {
+  color: var(--accent);
+  margin-left: 4px;
+}
+
+a.bad {
+  color: var(--fail);
 }

@@ -19,6 +19,8 @@ Produce, in this order:
 
 Use a diagram (Mermaid) only when data flow has more than three hops.
 
+System map: if the change adds, removes or rewires parts of the system, copy `.agentkit/architecture.json` to `.agentkit/architecture.proposed.json` and edit the copy. The format is in the `map` workflow. The human reviews it in the agentkit UI as a diff against the current map.
+
 Post the design to the human. Stop. Revise on feedback. Proceed to `acceptance` only on explicit approval.
 
-Do not commit the design. If a decision should outlive this change, add one line to `.agentkit/project.md` under Decisions.
+On approval, move `architecture.proposed.json` over `architecture.json` and commit it with the change. The written design itself stays out of the repository. If a decision should outlive this change, add one line to `.agentkit/project.md` under Decisions.

@@ -69,6 +69,11 @@ async function main(): Promise<number> {
       console.log(`${s.name}  managed=${s.managed} current=${s.current} kit=${s.kitVersion ?? '-'}@${s.kitSha?.slice(0, 7) ?? '-'}`);
       for (const e of s.drift) console.log(`  ${e.kind.padEnd(9)} ${e.path}`);
       for (const [v, st] of Object.entries(s.verbs)) console.log(`  verbs/${v.padEnd(9)} ${st}`);
+      const a = s.architecture;
+      if (a) {
+        const state = !a.present ? 'none (run /map)' : !a.valid ? 'invalid' : `${a.unmapped} unmapped files, ${a.emptyParts} empty parts`;
+        console.log(`  architecture   ${state}${a.proposed ? '; proposal pending' : ''}`);
+      }
       return 0;
     }
     case 'ui': {

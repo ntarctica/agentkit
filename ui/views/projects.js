@@ -1,6 +1,23 @@
 import { api, empty, errorLine, GLYPH, h, s } from '../lib.js';
 
-const VERBS = ['fmt', 'check', 'test', 'contract', 'build', 'run'];
+const VERBS = ['fmt', 'check', 'test', 'contract', 'audit', 'build', 'run'];
+
+// Link to the project's architecture view, with drift and proposal markers.
+function mapCell(p) {
+  const a = p.architecture;
+  const href = `#/projects/${encodeURIComponent(p.name)}/architecture`;
+  if (!a?.present) return h('td', null, h('a', { href, class: 'dim', title: 'no map yet; run /map in the project' }, 'none'));
+  if (!a.valid) return h('td', null, h('a', { href, class: 'bad' }, 'invalid'));
+  const drift = a.unmapped + a.emptyParts;
+  return h(
+    'td',
+    null,
+    h('a', { href }, 'map'),
+    drift > 0 &&
+      h('span', { class: 'badge warn', title: `${a.unmapped} unmapped files, ${a.emptyParts} empty parts` }, ` ${GLYPH.warn} ${drift}`),
+    a.proposed && h('span', { class: 'badge proposal', title: 'a proposed change is waiting for review' }, ' proposal'),
+  );
+}
 
 // Drawn rather than typed: the half-circle glyph is missing or undersized in common monospace fonts.
 function verbIcon(state) {
@@ -116,7 +133,7 @@ export function renderProjects(root) {
       h('td'),
       h(
         'td',
-        { colspan: 4 + VERBS.length },
+        { colspan: 5 + VERBS.length },
         note && h('p', { class: note.bad ? 'note bad' : 'note' }, note.text),
         open &&
           (p.drift.length
@@ -153,6 +170,7 @@ export function renderProjects(root) {
         h('td', { class: 'name', title: p.path }, p.name),
         h('td', { class: 'num left' }, p.managed ? `${p.kitVersion ?? '?'}@${(p.kitSha ?? '').slice(0, 7) || '?'}` : GLYPH.none),
         h('td', null, statusBadge(p)),
+        mapCell(p),
         VERBS.map((v) => verbCell(p.verbs?.[v] ?? 'missing')),
         h('td', { class: 'actions' }, actions(p)),
       ),
@@ -162,7 +180,7 @@ export function renderProjects(root) {
 
   function paint() {
     if (!projects.length) return body.replaceChildren(empty('no git repositories under root'));
-    const head = ['', 'project', 'kit', 'status', ...VERBS.map((v) => ({ label: v, attrs: { class: 'verb' } })), ''];
+    const head = ['', 'project', 'kit', 'status', 'architecture', ...VERBS.map((v) => ({ label: v, attrs: { class: 'verb' } })), ''];
     body.replaceChildren(
       h(
         'div',

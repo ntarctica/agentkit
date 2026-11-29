@@ -52,6 +52,10 @@ Git hooks and CI apply to every agent. Claude hooks are an accelerator.
 
 `.agentkit/deps.json` (project-owned) lists approved npm packages and crates. `node .agentkit/bin/deps.ts check` rejects unlisted, non-registry and out-of-lockfile dependencies offline. `verbs/audit` adds OSV advisories, a minimum release age and yanked crates. `node .agentkit/bin/deps.ts init` seeds the allowlist from current manifests.
 
+## Architecture
+
+Each project can carry a system map in `.agentkit/architecture.json`: parts (apps, services, agents, stores, jobs, external systems, people), the links between them, and walk-through flows. `agentkit ui` shows it per project. Click a part for its files and recent commits, step through a flow, compare a proposed change against the current map, and scrub the map's history. The `map` workflow drafts a first map; the `architecture` workflow updates it with each design change. Files that belong to no part show as drift warnings.
+
 ## Evals
 
 ```sh

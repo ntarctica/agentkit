@@ -43,6 +43,95 @@ export interface ProjectStatus {
   current: boolean; // managed && drift.length === 0
   drift: DriftEntry[];
   verbs: Record<Verb, VerbState>;
+  architecture?: ArchSummary;
+}
+
+// ---- architecture (src/arch/index.ts) ----
+
+export const PART_KINDS = ['human', 'app', 'agent', 'service', 'job', 'queue', 'store', 'external', 'other'] as const; // also layout column order
+export const LINK_KINDS = ['calls', 'reads', 'writes', 'publishes', 'subscribes', 'uses-tool', 'hands-off', 'other'] as const;
+export type PartKind = (typeof PART_KINDS)[number];
+export type LinkKind = (typeof LINK_KINDS)[number];
+
+export interface ArchPart {
+  id: string;
+  name: string;
+  kind: PartKind;
+  summary: string;
+  tech?: string;
+  paths?: string[]; // globs, relative to the project root
+}
+export interface ArchLink {
+  id: string;
+  from: string; // part id
+  to: string; // part id
+  kind: LinkKind;
+  summary: string;
+}
+export interface ArchFlow {
+  id: string;
+  name: string;
+  steps: Array<{ ref: string; note: string }>; // ref: part or link id
+}
+export interface ArchitectureMap {
+  version: 1;
+  name: string;
+  summary: string;
+  parts: ArchPart[];
+  links: ArchLink[];
+  flows: ArchFlow[];
+  ignore?: string[]; // globs excluded from drift
+}
+export interface ArchDiffSet {
+  added: string[];
+  removed: string[];
+  changed: string[];
+}
+export interface ArchDiff {
+  parts: ArchDiffSet;
+  links: ArchDiffSet;
+  flows: ArchDiffSet;
+}
+export interface ArchDrift {
+  unmapped: string[]; // project files matching no part and not ignored
+  emptyParts: string[]; // parts whose paths match no file
+}
+export interface ArchView {
+  map: ArchitectureMap | null;
+  errors: string[];
+  proposed: ArchitectureMap | null;
+  proposedErrors: string[];
+  diff: ArchDiff | null; // proposed vs map
+  drift: ArchDrift | null; // null when the map is missing or invalid
+}
+export interface ArchTimelineEntry {
+  sha: string;
+  date: string; // ISO
+  subject: string;
+  decisions: string[]; // "- ..." lines added to .agentkit/project.md in the same commit
+  map: ArchitectureMap | null;
+  errors: string[];
+  diff: ArchDiff; // vs the previous entry; the first entry is diffed against no map
+}
+export interface ArchPartDetail {
+  files: string[];
+  commits: Array<{ sha: string; date: string; subject: string }>; // newest first, at most 10
+}
+export interface ArchSummary {
+  present: boolean;
+  valid: boolean;
+  proposed: boolean;
+  unmapped: number;
+  emptyParts: number;
+}
+
+export interface ArchApi {
+  validate(value: unknown): { map: ArchitectureMap | null; errors: string[] };
+  diff(a: ArchitectureMap | null, b: ArchitectureMap | null): ArchDiff;
+  view(dir: string): Promise<ArchView>;
+  history(dir: string): Promise<ArchTimelineEntry[]>;
+  partDetail(dir: string, id: string): Promise<ArchPartDetail | null>;
+  summary(dir: string): Promise<ArchSummary>;
 }
 
 export interface CoreApi {

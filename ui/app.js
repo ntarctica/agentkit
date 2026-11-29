@@ -1,4 +1,5 @@
 import { connectEvents, h, live, onEvent } from './lib.js';
+import { renderArchitecture } from './views/architecture.js';
 import { renderEvals } from './views/evals.js';
 import { renderProjects } from './views/projects.js';
 import { renderRun } from './views/run.js';
@@ -13,6 +14,9 @@ function parseRoute() {
   if (parts[0] === 'evals' && parts[1]) return { name: 'evals', render: (el) => renderRun(el, parts[1]) };
   if (parts[0] === 'evals') return { name: 'evals', render: renderEvals };
   if (parts[0] === 'tasks') return { name: 'tasks', render: renderTasks };
+  if (parts[0] === 'projects' && parts[1] && parts[2] === 'architecture') {
+    return { name: 'projects', render: (el) => renderArchitecture(el, parts[1]) };
+  }
   return { name: 'projects', render: renderProjects };
 }
 

@@ -30,6 +30,7 @@ Non-trivial change. Each step has a file in `.agentkit/workflows/`. Read it when
 Trivial change (no behavior change, or one obvious fix): go to `execute`.
 Migration (language, framework, infrastructure): `characterize` before `architecture`, `migrate` instead of `execute`.
 Session went badly: `retro`.
+System map (`.agentkit/architecture.json`) missing or out of date: `map`. Design changes that add, remove or rewire parts update the map through `architecture`.
 
 Plans are session-scoped. Do not commit plan files. Durable decisions go in `.agentkit/project.md` under Decisions.
 
@@ -92,3 +93,4 @@ agentkit: CLI that syncs agent harness files into projects, runs evals, serves a
 - Dependency policy is enforced by managed `.agentkit/bin/deps.ts`, called from managed hooks and CI, not from project verbs. Allowlist is project-owned `.agentkit/deps.json`.
 - Cargo support parses Cargo.toml and Cargo.lock in `deps.ts` (own TOML subset parser). Hooks never require `cargo`; CI adds `cargo metadata --locked`.
 - Eval trials from the CLI and UI default to containers: setup on the default network, agent on an internal network behind the registry/egress proxy, grader with no network. The library `runEval` defaults to host.
+- Each project's system map is project-owned `.agentkit/architecture.json` (parts, links, flows). The architecture step writes `architecture.proposed.json` (uncommitted) and commits the map on approval; the map's git history is the timeline. Drift warns, never blocks.
