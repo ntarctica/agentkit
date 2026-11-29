@@ -77,11 +77,14 @@ interface Req {
 type Handler = (req: Req) => { status?: number; body?: unknown } | undefined;
 
 function verifyJwt(auth: string): Json | null {
-  const m = /^Bearer (.+)\.(.+)\.(.+)$/.exec(auth);
-  if (!m) return null;
-  const ok = createVerify('RSA-SHA256').update(`${m[1]}.${m[2]}`).verify(publicKey, Buffer.from(m[3], 'base64url'));
+  // Split, not a regex: a backtracking pattern on request input is a slow-regex risk even in a fake.
+  if (!auth.startsWith('Bearer ')) return null;
+  const parts = auth.slice('Bearer '.length).split('.');
+  if (parts.length !== 3 || parts.some((p) => p === '')) return null;
+  const [header, payload, signature] = parts;
+  const ok = createVerify('RSA-SHA256').update(`${header}.${payload}`).verify(publicKey, Buffer.from(signature, 'base64url'));
   if (!ok) return null;
-  return JSON.parse(Buffer.from(m[2], 'base64url').toString('utf8')) as Json;
+  return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as Json;
 }
 
 async function fakeGitHub(extra: Handler = () => undefined) {
