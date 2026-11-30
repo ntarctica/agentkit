@@ -19,13 +19,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2
+      # Rust: cold compiles dominate verbs/check. Pinned to a commit (v2.9.3): third-party code in CI.
+      # A cache failure (for example no Rust toolchain on PATH) must not fail the gate.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: hashFiles('Cargo.lock') != ''
+        continue-on-error: true
       - name: verify managed files
         run: |
           # agentkit checks itself with its own checkout; other projects use the pinned release.
           if [ -f bin/agentkit.js ] && grep -q '"name": "agentkit"' package.json 2>/dev/null; then
             node bin/agentkit.js verify
           else
-            mise x node@lts -- npx -y github:ntarctica/agentkit#164036d453eb8df61b027b8bcd112260c22fb2c9 verify
+            mise x node@lts -- npx -y github:ntarctica/agentkit#41aea59a155df82a69d7c16e5962b3be2e15b778 verify
           fi
       - name: dependency policy
         run: |
@@ -92,5 +97,5 @@ jobs:
           if [ -f bin/agentkit.js ] && grep -q '"name": "agentkit"' package.json 2>/dev/null; then
             node bin/agentkit.js pr-policy
           else
-            mise x node@lts -- npx -y github:ntarctica/agentkit#164036d453eb8df61b027b8bcd112260c22fb2c9 pr-policy
+            mise x node@lts -- npx -y github:ntarctica/agentkit#41aea59a155df82a69d7c16e5962b3be2e15b778 pr-policy
           fi
