@@ -576,7 +576,7 @@ test('github setup applies the ruleset, merge settings, labels and pr-assets bra
     const checks = rs.rules.find((r) => r.type === 'required_status_checks')?.parameters as {
       required_status_checks: Array<{ context: string }>;
     };
-    assert.deepEqual(checks.required_status_checks.map((c) => c.context).sort(), ['gate', 'pr-policy']);
+    assert.deepEqual(checks.required_status_checks.map((c) => c.context).sort(), ['audit', 'gate', 'pr-policy']);
     const prRule = rs.rules.find((r) => r.type === 'pull_request')?.parameters as Json;
     assert.deepEqual([prRule.required_approving_review_count, prRule.dismiss_stale_reviews_on_push], [0, true]);
     assert.deepEqual(

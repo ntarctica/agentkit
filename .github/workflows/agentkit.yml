@@ -30,7 +30,7 @@ jobs:
           if [ -f bin/agentkit.js ] && grep -q '"name": "agentkit"' package.json 2>/dev/null; then
             node bin/agentkit.js verify
           else
-            mise x node@lts -- npx -y github:ntarctica/agentkit#41aea59a155df82a69d7c16e5962b3be2e15b778 verify
+            mise x node@lts -- npx -y github:ntarctica/agentkit#f692e8919c4759d797a8979639f68ae1587583c1 verify
           fi
       - name: dependency policy
         run: |
@@ -60,13 +60,6 @@ jobs:
           else
             verbs/contract
           fi
-      - name: verbs/audit
-        run: |
-          if [ ! -f verbs/audit ] || grep -q 'agentkit: unimplemented' verbs/audit; then
-            echo "::warning::verbs/audit is a stub or missing; skipped"
-          else
-            verbs/audit
-          fi
       - name: prose
         run: |
           files=""
@@ -74,6 +67,21 @@ jobs:
             [ -f "$f" ] && files="$files $f"
           done
           mise x vale@latest -- vale $files
+
+  audit:
+    # Network-bound, so it runs beside gate instead of after it. Required like gate, and for the same reason
+    # it has no `if`: a skipped run would count as passing and could replace a failed one on the same commit.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      - name: verbs/audit
+        run: |
+          if [ ! -f verbs/audit ] || grep -q 'agentkit: unimplemented' verbs/audit; then
+            echo "::warning::verbs/audit is a stub or missing; skipped"
+          else
+            verbs/audit
+          fi
 
   pr-policy:
     if: github.event_name == 'pull_request' || github.event_name == 'pull_request_review'
@@ -97,5 +105,5 @@ jobs:
           if [ -f bin/agentkit.js ] && grep -q '"name": "agentkit"' package.json 2>/dev/null; then
             node bin/agentkit.js pr-policy
           else
-            mise x node@lts -- npx -y github:ntarctica/agentkit#41aea59a155df82a69d7c16e5962b3be2e15b778 pr-policy
+            mise x node@lts -- npx -y github:ntarctica/agentkit#f692e8919c4759d797a8979639f68ae1587583c1 pr-policy
           fi

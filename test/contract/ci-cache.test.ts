@@ -8,7 +8,7 @@ test('the gate job caches Rust builds when Cargo.lock exists, pinned to a commit
   const dir = await tmpProject();
   await core.init(dir);
   const ci = await read(dir, '.github/workflows/agentkit.yml');
-  const gate = ci.slice(ci.indexOf('  gate:'), ci.indexOf('  pr-policy:'));
+  const gate = ci.slice(ci.indexOf('  gate:'), ci.indexOf('\n  audit:'));
   const step = /- uses: Swatinem\/rust-cache@([0-9a-f]{40})\b[^\n]*\n\s+if: hashFiles\('Cargo\.lock'\) != ''/.exec(gate);
   assert.ok(step, 'rust-cache step pinned to a full commit SHA and conditional on Cargo.lock');
   const block = gate.slice(step.index).split(/\n\s+- /)[0];
