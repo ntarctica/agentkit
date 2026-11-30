@@ -60,13 +60,6 @@ jobs:
           else
             verbs/contract
           fi
-      - name: verbs/audit
-        run: |
-          if [ ! -f verbs/audit ] || grep -q 'agentkit: unimplemented' verbs/audit; then
-            echo "::warning::verbs/audit is a stub or missing; skipped"
-          else
-            verbs/audit
-          fi
       - name: prose
         run: |
           files=""
@@ -74,6 +67,21 @@ jobs:
             [ -f "$f" ] && files="$files $f"
           done
           mise x vale@latest -- vale $files
+
+  audit:
+    # Network-bound, so it runs beside gate instead of after it. Required like gate, and for the same reason
+    # it has no `if`: a skipped run would count as passing and could replace a failed one on the same commit.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      - name: verbs/audit
+        run: |
+          if [ ! -f verbs/audit ] || grep -q 'agentkit: unimplemented' verbs/audit; then
+            echo "::warning::verbs/audit is a stub or missing; skipped"
+          else
+            verbs/audit
+          fi
 
   pr-policy:
     if: github.event_name == 'pull_request' || github.event_name == 'pull_request_review'

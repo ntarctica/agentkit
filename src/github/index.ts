@@ -394,7 +394,7 @@ export function desiredRuleset(cfg: PrConfig) {
         type: 'required_status_checks',
         parameters: {
           strict_required_status_checks_policy: false,
-          required_status_checks: [{ context: 'gate' }, { context: 'pr-policy' }],
+          required_status_checks: [{ context: 'gate' }, { context: 'audit' }, { context: 'pr-policy' }],
         },
       },
       { type: 'non_fast_forward' },
