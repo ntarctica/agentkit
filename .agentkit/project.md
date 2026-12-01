@@ -3,7 +3,7 @@
 agentkit: CLI that syncs agent harness files into projects, runs evals, writes a project tour page.
 
 - Runtime: Node 26 (mise.toml), TypeScript 7, run from source via type stripping. Erasable syntax only. Relative imports use `.ts`.
-- Zero runtime dependencies. Dev only: typescript, biome, @types/node.
+- One runtime dependency: elkjs (diagram layout at tour generation). Dev only: typescript, biome, @types/node.
 - Layout: `src/core` sync engine, `src/eval` eval runner and stats, `src/arch` system map model, `src/tour` tour page generator, `kit/` payload rendered into projects.
 - Contracts between modules: `src/types.ts`.
 - Tests: `node:test`. Unit in `test/<module>/`, boundary in `test/contract/`.
