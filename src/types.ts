@@ -1,4 +1,4 @@
-// Shared contracts. src/core, src/eval and src/ui code against these; change only with all three in view.
+// Shared contracts. src/core, src/eval and src/tour code against these; change only with all three in view.
 
 export const VERBS = ['fmt', 'check', 'test', 'contract', 'audit', 'build', 'run'] as const;
 export type Verb = (typeof VERBS)[number];
@@ -60,6 +60,58 @@ export interface ArchPart {
   summary: string;
   tech?: string;
   paths?: string[]; // globs, relative to the project root
+  group?: string; // group id
+  evidence?: Evidence[];
+  entry?: Evidence[]; // where to start reading
+  tests?: string[]; // globs
+}
+export interface ArchGroup {
+  id: string;
+  name: string;
+  summary: string;
+}
+export interface Evidence {
+  path: string; // relative to the project root
+  lines?: [number, number];
+  note?: string;
+}
+export interface Source {
+  title: string;
+  url: string;
+  accessed: string; // YYYY-MM-DD
+  claim: string;
+}
+export interface Decision {
+  id: string;
+  title: string;
+  refs: string[]; // part or link ids
+  chose: string;
+  alternatives: Array<{ option: string; whyNot: string }>;
+  tradeoffs: string[];
+  evidence: Evidence[]; // at least one
+  sources?: Source[];
+}
+export type StoryRef = { evidence: Evidence } | { pr: number } | { hardProblem: number } | { decision: string } | { source: Source };
+export interface StoryArc {
+  context: string;
+  tension: string;
+  options: string;
+  decision: string;
+  debate: string;
+  outcome: string;
+  open: string;
+}
+export interface StoryBeat {
+  text: string;
+  highlight: string[]; // part or link ids
+  refs: StoryRef[]; // at least one
+}
+export interface Story {
+  id: string;
+  title: string;
+  hook: string;
+  arc: StoryArc;
+  beats: StoryBeat[];
 }
 export interface ArchLink {
   id: string;
@@ -67,6 +119,7 @@ export interface ArchLink {
   to: string; // part id
   kind: LinkKind;
   summary: string;
+  evidence?: Evidence[];
 }
 export interface ArchFlow {
   id: string;
@@ -81,6 +134,10 @@ export interface ArchitectureMap {
   links: ArchLink[];
   flows: ArchFlow[];
   ignore?: string[]; // globs excluded from drift
+  groups?: ArchGroup[];
+  decisions?: Decision[];
+  stories?: Story[];
+  sources?: { hardProblems?: string };
 }
 export interface ArchDiffSet {
   added: string[];
@@ -113,16 +170,13 @@ export interface ArchTimelineEntry {
   errors: string[];
   diff: ArchDiff; // vs the previous entry; the first entry is diffed against no map
 }
-export interface ArchPartDetail {
-  files: string[];
-  commits: Array<{ sha: string; date: string; subject: string }>; // newest first, at most 10
-}
 export interface ArchSummary {
   present: boolean;
   valid: boolean;
   proposed: boolean;
   unmapped: number;
   emptyParts: number;
+  missingEvidence: string[]; // sorted, unique evidence paths that do not exist on disk
 }
 
 export interface ArchApi {
@@ -130,7 +184,6 @@ export interface ArchApi {
   diff(a: ArchitectureMap | null, b: ArchitectureMap | null): ArchDiff;
   view(dir: string): Promise<ArchView>;
   history(dir: string): Promise<ArchTimelineEntry[]>;
-  partDetail(dir: string, id: string): Promise<ArchPartDetail | null>;
   summary(dir: string): Promise<ArchSummary>;
 }
 
@@ -255,7 +308,7 @@ export interface EvalApi {
     trials: number;
     concurrency?: number;
     onRecord?: (r: TrialRecord) => void;
-    sandbox?: SandboxKind; // default 'host'; the CLI and UI default to 'container'
+    sandbox?: SandboxKind; // default 'host'; the CLI defaults to 'container'
     suite?: string; // read tasks from <agentkit>/evals/suites/<suite> instead of evalsDir
   }): Promise<RunMeta>;
   listRuns(evalsDir: string): Promise<RunMeta[]>;

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "agentkit",
-  "summary": "Syncs an agent harness into projects, enforces dependency policy, runs agent evals in containers, and shows it all in a local web UI.",
+  "summary": "Syncs an agent harness into projects, enforces dependency policy, runs agent evals in containers, and writes a project tour page.",
   "parts": [
     {
       "id": "developer",
@@ -20,31 +20,11 @@
       "id": "cli",
       "name": "agentkit CLI",
       "kind": "app",
-      "summary": "init, sync, verify, status, ui and eval commands.",
+      "summary": "init, sync, verify, status, tour and eval commands.",
       "tech": "Node",
       "paths": [
         "src/cli.ts",
         "bin/**"
-      ]
-    },
-    {
-      "id": "web-ui",
-      "name": "Web UI",
-      "kind": "app",
-      "summary": "Projects, eval runs and system maps in the browser.",
-      "tech": "static JS, SVG",
-      "paths": [
-        "ui/**"
-      ]
-    },
-    {
-      "id": "ui-server",
-      "name": "UI server",
-      "kind": "service",
-      "summary": "Local HTTP API and event stream behind the web UI.",
-      "tech": "node:http",
-      "paths": [
-        "src/ui/**"
       ]
     },
     {
@@ -65,6 +45,16 @@
       "summary": "Validates system maps, diffs versions, finds drift, builds the timeline from git.",
       "paths": [
         "src/arch/**"
+      ]
+    },
+    {
+      "id": "tour",
+      "name": "Project tour",
+      "kind": "service",
+      "summary": "Generates one HTML page per project from the system map and the project's records; layout computed at generation.",
+      "tech": "elkjs",
+      "paths": [
+        "src/tour/**"
       ]
     },
     {
@@ -203,13 +193,6 @@
       "summary": "Runs init, sync and eval."
     },
     {
-      "id": "dev-ui",
-      "from": "developer",
-      "to": "web-ui",
-      "kind": "calls",
-      "summary": "Reviews projects, eval results and system maps."
-    },
-    {
       "id": "dev-agent",
       "from": "developer",
       "to": "coding-agent",
@@ -217,18 +200,32 @@
       "summary": "Briefs, approvals and reviews."
     },
     {
-      "id": "ui-server",
-      "from": "web-ui",
-      "to": "ui-server",
+      "id": "dev-tour",
+      "from": "developer",
+      "to": "tour",
       "kind": "calls",
-      "summary": "HTTP API and event stream."
+      "summary": "Reads the tour page to review maps and understand the project."
     },
     {
-      "id": "cli-server",
+      "id": "cli-tour",
       "from": "cli",
-      "to": "ui-server",
+      "to": "tour",
       "kind": "calls",
-      "summary": "agentkit ui starts the server."
+      "summary": "agentkit tour writes the page."
+    },
+    {
+      "id": "tour-arch",
+      "from": "tour",
+      "to": "arch-model",
+      "kind": "calls",
+      "summary": "Loads the map or proposal, drift and history."
+    },
+    {
+      "id": "tour-projects",
+      "from": "tour",
+      "to": "projects",
+      "kind": "reads",
+      "summary": "Code evidence, hard problems, merged PRs and review records."
     },
     {
       "id": "cli-sync",
@@ -243,27 +240,6 @@
       "to": "eval-runner",
       "kind": "calls",
       "summary": "eval mine, run, report."
-    },
-    {
-      "id": "server-sync",
-      "from": "ui-server",
-      "to": "sync-engine",
-      "kind": "calls",
-      "summary": "Project status and sync."
-    },
-    {
-      "id": "server-evals",
-      "from": "ui-server",
-      "to": "eval-runner",
-      "kind": "calls",
-      "summary": "Starts runs, loads reports."
-    },
-    {
-      "id": "server-arch",
-      "from": "ui-server",
-      "to": "arch-model",
-      "kind": "calls",
-      "summary": "Maps, proposals, history, drift."
     },
     {
       "id": "sync-kit",
@@ -572,12 +548,12 @@
           "note": "The agent writes architecture.proposed.json next to the current map."
         },
         {
-          "ref": "dev-ui",
-          "note": "You open the project's architecture page."
+          "ref": "dev-tour",
+          "note": "You run agentkit tour --proposed and open the page."
         },
         {
-          "ref": "server-arch",
-          "note": "The server diffs the proposal against the current map."
+          "ref": "tour-arch",
+          "note": "The tour loads the proposal and diffs it against the current map."
         },
         {
           "ref": "arch-projects",

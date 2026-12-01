@@ -1,11 +1,9 @@
-import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import * as core from './core/index.ts';
 import { parseAgent } from './eval/agents.ts';
 import * as evals from './eval/index.ts';
 import { defaultEvalsDir } from './paths.ts';
-import { serve } from './ui/server.ts';
 
 const USAGE = `agentkit <command>
 
@@ -13,7 +11,7 @@ const USAGE = `agentkit <command>
   sync [dir] [--force]       re-render managed files from kit
   verify [dir]               exit 1 if managed files drift (CI)
   status [dir]               drift and verb state
-  ui [--root ~/src] [--port 4717]
+  tour [--out <file>] [--proposed]  write one HTML page that explains the project (default .agentkit/tour.html)
   eval mine <repo> <commit> --grader <cmd> [--id x]
   eval run --agent <spec>... [--config default|none|<name>]... [--trials 5] [--task id]...
            [--sandbox container|host] [--suite deps]
@@ -36,8 +34,6 @@ const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
     force: { type: 'boolean' },
-    root: { type: 'string' },
-    port: { type: 'string' },
     grader: { type: 'string' },
     id: { type: 'string' },
     agent: { type: 'string', multiple: true },
@@ -55,6 +51,8 @@ const { positionals, values } = parseArgs({
     draft: { type: 'boolean' },
     pr: { type: 'string' },
     'dry-run': { type: 'boolean' },
+    out: { type: 'string' },
+    proposed: { type: 'boolean' },
   },
 });
 
@@ -91,10 +89,9 @@ async function main(): Promise<number> {
       }
       return 0;
     }
-    case 'ui': {
-      const root = resolve(values.root ?? `${homedir()}/src`);
-      await serve({ root, evalsDir, port: Number(values.port ?? 4717) });
-      return -1; // keep process alive
+    case 'tour': {
+      const { tour } = await import('./tour/index.ts');
+      return tour(process.cwd(), { out: values.out, proposed: values.proposed });
     }
     case 'eval':
       return evalCmd(rest);
