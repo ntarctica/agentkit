@@ -28,6 +28,16 @@ async function git(dir: string, args: string[]): Promise<string> {
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isStr = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
+// A repo-relative path: not absolute, no `..` segment, no backslash.
+const unsafePath = (p: string): boolean => p.startsWith('/') || p.includes('\\') || p.split('/').includes('..');
+const isHttpUrl = (v: string): boolean => {
+  try {
+    const p = new URL(v).protocol;
+    return p === 'http:' || p === 'https:';
+  } catch {
+    return false;
+  }
+};
 const isStrList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
 
 export const validate: ArchApi['validate'] = (value) => {
@@ -71,6 +81,7 @@ export const validate: ArchApi['validate'] = (value) => {
       return;
     }
     if (!isStr(e.path)) errors.push(`${loc}.path: required string`);
+    else if (unsafePath(e.path)) errors.push(`${loc}.path: expected a repo-relative path without ".." or backslashes`);
     const l = e.lines;
     if (l !== undefined && !(Array.isArray(l) && l.length === 2 && l.every((n) => Number.isInteger(n) && n > 0) && l[0] <= l[1])) {
       errors.push(`${loc}.lines: expected [start, end] line numbers`);
@@ -93,6 +104,7 @@ export const validate: ArchApi['validate'] = (value) => {
       return;
     }
     for (const f of ['title', 'url', 'claim']) if (!isStr(s[f])) errors.push(`${loc}.${f}: required string`);
+    if (isStr(s.url) && !isHttpUrl(s.url)) errors.push(`${loc}.url: expected an http or https URL`);
     if (!isStr(s.accessed) || !DATE.test(s.accessed)) errors.push(`${loc}.accessed: required date YYYY-MM-DD`);
   };
 
@@ -233,6 +245,8 @@ export const validate: ArchApi['validate'] = (value) => {
     if (!isObj(value.sources)) errors.push('sources: expected an object');
     else if (value.sources.hardProblems !== undefined && !isStr(value.sources.hardProblems))
       errors.push('sources.hardProblems: expected a path');
+    else if (isStr(value.sources.hardProblems) && unsafePath(value.sources.hardProblems))
+      errors.push('sources.hardProblems: expected a repo-relative path without ".." or backslashes');
   }
 
   return errors.length ? { map: null, errors } : { map: value as unknown as ArchitectureMap, errors: [] };

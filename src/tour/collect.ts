@@ -1,7 +1,7 @@
 // Gathers everything the tour page shows: the map, the project's records and the harness facts.
 import { execFile } from 'node:child_process';
-import { readdir, readFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { readdir, readFile, realpath } from 'node:fs/promises';
+import { join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { matchesAny } from '../arch/glob.ts';
 import { diff, history, MAP_PATH, PROPOSED_PATH, validate } from '../arch/index.ts';
@@ -54,8 +54,19 @@ export interface Collected {
   errors: string[];
 }
 
+// Reads a project file; refuses one whose real path is outside the project root (symlink or `..`).
 async function read(dir: string, rel: string): Promise<string | null> {
-  return readFile(join(dir, rel), 'utf8').catch(() => null);
+  const file = join(dir, rel);
+  try {
+    const [real, base] = await Promise.all([realpath(file), realpath(dir)]);
+    if (real !== base && !real.startsWith(base + sep)) {
+      console.error(`agentkit: not reading ${rel}: resolves outside the project`);
+      return null;
+    }
+  } catch {
+    return null;
+  }
+  return readFile(file, 'utf8').catch(() => null);
 }
 
 async function trackedFiles(dir: string): Promise<string[]> {

@@ -10,12 +10,25 @@ type Ev = { path: string; lines?: [number, number]; note?: string };
 export const esc = (s: unknown): string =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
 
+const isHttp = (u: unknown): u is string => {
+  if (typeof u !== 'string') return false;
+  try {
+    const p = new URL(u).protocol;
+    return p === 'http:' || p === 'https:';
+  } catch {
+    return false;
+  }
+};
+
+// An anchor for http(s) URLs only; any other value is shown as escaped text.
+const anchor = (url: unknown, inner: string): string => (isHttp(url) ? `<a href="${esc(url)}">${inner}</a>` : inner);
+
 export function codeUrl(
   d: { repo?: { owner: string; name: string } | null; head?: string | null; [k: string]: unknown },
   path: string,
   lines?: [number, number],
 ): string | null {
-  if (!d.repo || !d.head) return null;
+  if (!d.repo || !d.head || path.startsWith('/') || path.split('/').includes('..')) return null;
   const anchor = lines ? `#L${lines[0]}-L${lines[1]}` : '';
   return `https://github.com/${d.repo.owner}/${d.repo.name}/blob/${d.head}/${path}${anchor}`;
 }
@@ -24,7 +37,7 @@ function codeLink(d: TourData, e: Ev): string {
   const label = `${e.path}${e.lines ? `:${e.lines[0]}-${e.lines[1]}` : ''}`;
   const url = codeUrl(d, e.path, e.lines);
   const note = e.note ? ` <span class="muted">${esc(e.note)}</span>` : '';
-  return `${url ? `<a href="${esc(url)}"><code>${esc(label)}</code></a>` : `<code>${esc(label)}</code>`}${note}`;
+  return `${anchor(url, `<code>${esc(label)}</code>`)}${note}`;
 }
 
 function diagram(d: TourData, lay: Layout, level: 'system' | 'parts', uid: string): string {
@@ -79,7 +92,7 @@ const list = (items: string[]): string => (items.length ? `<ul>${items.map((i) =
 
 function prLink(d: TourData, n: number): string {
   const pr = (d.prs as Any[] | null)?.find((p) => p.number === n);
-  return pr?.url ? `<a href="${esc(pr.url)}">#${n}</a>` : `#${n}`;
+  return anchor(pr?.url, `#${n}`);
 }
 
 function refHtml(d: TourData, r: Any): string {
@@ -98,7 +111,7 @@ function refHtml(d: TourData, r: Any): string {
 }
 
 const sourceHtml = (s: Any): string =>
-  `<a href="${esc(s.url)}">${esc(s.title)}</a> <span class="muted">(accessed ${esc(s.accessed)})</span>${s.claim ? ` ${esc(s.claim)}` : ''}`;
+  `${anchor(s.url, esc(s.title))} <span class="muted">(accessed ${esc(s.accessed)})</span>${s.claim ? ` ${esc(s.claim)}` : ''}`;
 
 function storyHtml(d: TourData, s: Any): string {
   const arc = ['context', 'tension', 'options', 'decision', 'debate', 'outcome', 'open']

@@ -49,3 +49,53 @@ test('high-risk parts say they need a human approval; missing PRs are explained'
 test('frontmatter reads simple key: value lines', () => {
   assert.deepEqual(frontmatter('---\nname: a\ndescription: b: c\n---\nbody'), { name: 'a', description: 'b: c' });
 });
+
+test('render emits href only for http(s) urls, even for data that skipped validation', () => {
+  const bad = ['javascript:alert(1)', 'data:text/html,x', 'file:///etc/passwd'];
+  for (const url of bad) {
+    const d = {
+      ...data,
+      prs: [{ number: 7, url, parts: [] }],
+      decisions: [
+        {
+          id: 'd',
+          title: 'T',
+          chose: 'c',
+          refs: [],
+          tradeoffs: [],
+          alternatives: [],
+          evidence: [],
+          sources: [{ title: 'Src', url, claim: 'c', accessed: '2026-01-01' }],
+        },
+      ],
+      stories: [
+        {
+          id: 's',
+          title: 'S',
+          hook: 'h',
+          arc: { context: 'c', tension: 't', options: 'o', decision: 'd', debate: 'd', outcome: 'o', open: 'o' },
+          beats: [{ text: 'b', highlight: [], refs: [{ pr: 7 }, { source: { title: 'Src2', url, claim: 'c', accessed: '2026-01-01' } }] }],
+        },
+      ],
+    } as unknown as TourData;
+    const html = render(d);
+    assert.doesNotMatch(html, /href="(javascript|data|file):/i, url);
+    assert.match(html, /Src2/);
+  }
+  const ok = render({
+    ...data,
+    decisions: [
+      {
+        id: 'd',
+        title: 'T',
+        chose: 'c',
+        refs: [],
+        tradeoffs: [],
+        alternatives: [],
+        evidence: [],
+        sources: [{ title: 'Good', url: 'https://example.com/a', claim: 'c', accessed: '2026-01-01' }],
+      },
+    ],
+  } as unknown as TourData);
+  assert.match(ok, /href="https:\/\/example\.com\/a"/);
+});
