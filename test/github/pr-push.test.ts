@@ -8,9 +8,27 @@ import { test } from 'node:test';
 import { PKG_ROOT } from '../../src/paths.ts';
 
 const git = (dir: string, ...a: string[]) =>
-  execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'core.hooksPath=/dev/null', ...a], {
-    encoding: 'utf8',
-  }).trim();
+  execFileSync(
+    'git',
+    [
+      '-C',
+      dir,
+      '-c',
+      'user.name=t',
+      '-c',
+      'user.email=t@t',
+      '-c',
+      'commit.gpgsign=false',
+      '-c',
+      'tag.gpgsign=false',
+      '-c',
+      'core.hooksPath=/dev/null',
+      ...a,
+    ],
+    {
+      encoding: 'utf8',
+    },
+  ).trim();
 const cli = (dir: string, ...a: string[]) =>
   spawnSync(process.execPath, [join(PKG_ROOT, 'src/cli.ts'), ...a], {
     cwd: dir,
