@@ -25,3 +25,27 @@ test('collect does not read a hard-problems file that resolves outside the proje
   assert.equal(JSON.stringify(r.data).includes('SECRET'), false);
   assert.equal((r.data.hardProblems as unknown[]).length, 0);
 });
+
+test('--proposed marks added, removed and changed links and lists them in the note', async () => {
+  const { render } = await import('../../src/tour/render.ts');
+  const dir = await tmpProject();
+  const part = (id: string) => ({ id, name: id.toUpperCase(), summary: id, kind: 'app' });
+  const link = (id: string, to: string, summary = 'x') => ({ id, from: 'a', to, kind: 'calls', summary });
+  const base = { version: 1, name: 'x', summary: 's', parts: [part('a'), part('b'), part('c')], flows: [] };
+  const cur = { ...base, links: [link('a-b', 'b'), link('a-c', 'c')] };
+  const prop = { ...base, links: [link('a-b', 'b', 'changed summary'), link('b-a', 'a')] };
+  await put(dir, '.agentkit/architecture.json', JSON.stringify(cur));
+  await put(dir, '.agentkit/architecture.proposed.json', JSON.stringify(prop));
+  const r = await collect(dir, { proposed: true });
+  assert.ok(r.data, r.errors.join('\n'));
+  const html = render(r.data);
+  for (const [id, kind] of [
+    ['b-a', 'added'],
+    ['a-c', 'removed'],
+    ['a-b', 'changed'],
+  ]) {
+    assert.match(html, new RegExp(`<path data-link="${id}"[^>]*data-change="${kind}"`), id);
+  }
+  assert.match(html, /Links\. Added: b-a\. Removed: a-c\. Changed: a-b\./);
+  assert.doesNotMatch(html, /No changes/);
+});

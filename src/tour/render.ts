@@ -49,6 +49,9 @@ function diagram(d: TourData, lay: Layout, level: 'system' | 'parts', uid: strin
   const change = new Map<string, string>([
     ...d.parts.filter((p: TourPart) => p.change).map((p: TourPart) => [p.id, p.change as string] as const),
     ...Object.entries(d.groupChanges as Record<string, string>),
+    ...(['added', 'removed', 'changed'] as const).flatMap((k) =>
+      ((d.diff?.links?.[k] as string[] | undefined) ?? []).map((id) => [id, k] as const),
+    ),
   ]);
   const groupIds = new Set(d.groups.map((g: Any) => g.id));
   const pad = 8;
@@ -245,8 +248,14 @@ function reference(d: TourData): string {
     d.prs === null
       ? `<p class="note">Pull requests were not available (${esc(d.prsNote)}), so the pull request and review sections are left out.</p>`
       : '';
+  const list3 = (set: Any) =>
+    ['added', 'removed', 'changed']
+      .map((k) => `${k[0].toUpperCase()}${k.slice(1)}: ${esc((set[k] as string[]).join(', ') || 'none')}.`)
+      .join(' ');
+  const none =
+    d.diff && ['parts', 'links'].every((s) => ['added', 'removed', 'changed'].every((k) => (d.diff[s][k] as string[]).length === 0));
   const diffNote = d.diff
-    ? `<p class="note">Proposed map. Added: ${esc((d.diff.parts.added as string[]).join(', ') || 'none')}. Removed: ${esc((d.diff.parts.removed as string[]).join(', ') || 'none')}. Changed: ${esc((d.diff.parts.changed as string[]).join(', ') || 'none')}.</p>`
+    ? `<p class="note">Proposed map. ${none ? 'No changes.' : `Parts. ${list3(d.diff.parts)} Links. ${list3(d.diff.links)}`}</p>`
     : '';
   const panels = (d.parts as TourPart[]).map((p) => panelHtml(d, p)).join('');
   return `<section id="reference"><h2>Reference</h2>${note}${diffNote}
