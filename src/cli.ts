@@ -86,6 +86,11 @@ async function main(): Promise<number> {
       if (a) {
         const state = !a.present ? 'none (run /map)' : !a.valid ? 'invalid' : `${a.unmapped} unmapped files, ${a.emptyParts} empty parts`;
         console.log(`  architecture   ${state}${a.proposed ? '; proposal pending' : ''}`);
+        const miss = a.missingEvidence;
+        if (miss.length) {
+          const more = miss.length > 5 ? ` and ${miss.length - 5} more` : '';
+          console.log(`  architecture   ${miss.length} missing evidence paths: ${miss.slice(0, 5).join(', ')}${more}`);
+        }
       }
       return 0;
     }
