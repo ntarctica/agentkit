@@ -3,6 +3,8 @@ set -e
 . "$(dirname "$0")/_node"
 "$bin/biome" check .
 "$bin/tsc" --noEmit
+# The published build compiles src/ alone (rootDir src); catch imports it cannot resolve.
+"$bin/tsc" -p tsconfig.build.json --noEmit
 # Unit tests only: test/contract runs in verbs/contract, so red acceptance tests do not block commits.
 # An empty list would make node fall back to default discovery (contract included); a space would split a path.
 units=$(find test -name '*.test.ts' -not -path 'test/contract/*' | sort)

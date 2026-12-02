@@ -2,7 +2,6 @@ import { execFile } from 'node:child_process';
 import { chmod, mkdir, readdir, readFile, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { parseToml, type TomlTable } from '../../kit/bin/toml.ts';
 import { summary as archSummary } from '../arch/index.ts';
 import { KIT_DIR } from '../paths.ts';
 import type { DriftEntry, Lock, ProjectStatus, SyncOptions, SyncResult, Verb, VerbState } from '../types.ts';
@@ -10,6 +9,7 @@ import { VERBS } from '../types.ts';
 import { LOCK_PATH, readLock, readOptional, sha256, stableJson } from './lock.ts';
 import type { FileMode } from './render.ts';
 import { CONFIG_PATH, kitInfo, PROJECT_PATH, render, STUB_MARKER, substitute } from './render.ts';
+import { parseToml, type TomlTable } from './toml.ts';
 
 const execFileP = promisify(execFile);
 const DEPS_SCRIPT = '.agentkit/bin/deps.ts';
