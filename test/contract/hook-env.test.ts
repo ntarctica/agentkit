@@ -55,3 +55,23 @@ test('verbs started by pre-push see none of the hook git variables', async () =>
   const vars = (await readFile(`${seen}.contract`, 'utf8')).split('\n').filter(Boolean);
   for (const v of LEAKY) assert.ok(!vars.includes(v), `${v} leaked into verbs/contract: ${vars.join(', ')}`);
 });
+
+test('in a linked worktree, verbs started by pre-commit and pre-push see no GIT_DIR or GIT_INDEX_FILE', async () => {
+  const { dir, seen } = await project();
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-qm', 'chore: initial');
+  const wt = join(await mkdtemp(join(tmpdir(), 'agentkit-hookenv-wt-')), 'wt');
+  git(dir, 'worktree', 'add', '-q', '-b', 'feature', wt);
+  await writeFile(join(wt, 'note.txt'), 'x\n');
+  git(wt, 'add', 'note.txt');
+  git(wt, 'commit', '-qm', 'docs: note');
+  const remote = await mkdtemp(join(tmpdir(), 'agentkit-hookenv-remote-'));
+  execFileSync('git', ['init', '-q', '--bare', remote]);
+  git(wt, 'remote', 'add', 'origin', remote);
+  git(wt, 'push', '-q', 'origin', 'HEAD:refs/heads/feature');
+  for (const verb of ['check', 'contract']) {
+    const vars = (await readFile(`${seen}.${verb}`, 'utf8')).split('\n').filter(Boolean);
+    for (const v of ['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE', 'GIT_COMMON_DIR'])
+      assert.ok(!vars.includes(v), `${v} leaked into verbs/${verb}: ${vars.join(', ')}`);
+  }
+});
