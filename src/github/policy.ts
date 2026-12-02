@@ -240,8 +240,15 @@ export function yoloState(until: string | null | undefined, now: Date = new Date
 }
 
 // The approved design in compact form: Goal and Alternatives lines with text, or a Trivial line with a reason.
+// A field counts when its label starts a line (optionally bulleted or bold) and its value is not a bare
+// `<placeholder>` left from the template.
 function hasDesign(text: string): boolean {
-  const filled = (label: string) => new RegExp(`^\\s*${label}:[ \\t]*\\S`, 'm').test(text);
+  const filled = (label: string) =>
+    text.split('\n').some((line) => {
+      const m = new RegExp(`^\\s*(?:[-*]\\s+)?(?:\\*\\*)?${label}:(?:\\*\\*)?[ \\t]*(.*)$`).exec(line);
+      const value = m?.[1].trim() ?? '';
+      return value !== '' && !/^<[^>]*>$/.test(value);
+    });
   return (filled('Goal') && filled('Alternatives')) || filled('Trivial');
 }
 
