@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { chmod, mkdir, readdir, readFile, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { parseToml, type TomlTable } from '../../kit/bin/toml.ts';
 import { summary as archSummary } from '../arch/index.ts';
 import { KIT_DIR } from '../paths.ts';
 import type { DriftEntry, Lock, ProjectStatus, SyncOptions, SyncResult, Verb, VerbState } from '../types.ts';
@@ -80,7 +81,12 @@ export async function init(dir: string, opts: SyncOptions = {}): Promise<SyncRes
     await execFileP(process.execPath, [join(root, SHAPE_SCRIPT), 'init'], { cwd: root });
     created.push(SHAPE_CONFIG);
   }
-  if (!opts.dryRun && (await exists(join(root, 'Cargo.toml'))) && !(await exists(join(root, 'clippy.toml')))) {
+  if (
+    !opts.dryRun &&
+    (await exists(join(root, 'Cargo.toml'))) &&
+    !(await exists(join(root, 'clippy.toml'))) &&
+    !(await exists(join(root, '.clippy.toml')))
+  ) {
     await writeManaged(join(root, 'clippy.toml'), await readFile(join(opts.kitDir ?? KIT_DIR, 'stubs/clippy.toml'), 'utf8'), 0o644);
     created.push('clippy.toml');
   }
@@ -178,26 +184,84 @@ async function verbState(root: string, verb: Verb): Promise<VerbState> {
   return content.includes(STUB_MARKER) ? 'stub' : 'implemented';
 }
 
-// Text checks: a lint key counts as enabled when it appears in a clippy lints table of the root Cargo.toml.
+const CLIPPY_ON = new Set(['warn', 'deny', 'forbid']);
+const BIOME_ON = new Set(['warn', 'error', 'info']);
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+// A clippy lint is enabled by a level string or a table with a `level`.
+function clippyEnabled(v: unknown): boolean {
+  const level = isObj(v) ? v.level : v;
+  return typeof level === 'string' && CLIPPY_ON.has(level);
+}
+
+function biomeEnabled(v: unknown): boolean {
+  if (typeof v === 'string') return BIOME_ON.has(v);
+  return isObj(v) && typeof v.level === 'string' && v.level !== 'off';
+}
+
+// Remove // and /* */ comments outside strings so biome.jsonc parses as JSON.
+function stripJsonComments(src: string): string {
+  let out = '';
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i] as string;
+    if (c === '"') {
+      let j = i + 1;
+      while (j < src.length && src[j] !== '"') j += src[j] === '\\' ? 2 : 1;
+      out += src.slice(i, j + 1);
+      i = j;
+    } else if (c === '/' && src[i + 1] === '/') {
+      while (i < src.length && src[i] !== '\n') i++;
+      out += '\n';
+    } else if (c === '/' && src[i + 1] === '*') {
+      const end = src.indexOf('*/', i + 2);
+      i = end === -1 ? src.length : end + 1;
+    } else out += c;
+  }
+  return out;
+}
+
+function cargoLintWarnings(src: string): string[] {
+  let doc: TomlTable;
+  try {
+    doc = parseToml(src);
+  } catch (e) {
+    return [`Cargo.toml: cannot parse (${(e as Error).message})`];
+  }
+  const tables = [
+    (doc.lints as TomlTable | undefined)?.clippy,
+    ((doc.workspace as TomlTable | undefined)?.lints as TomlTable | undefined)?.clippy,
+  ];
+  const out: string[] = [];
+  for (const lint of ['too_many_lines', 'cognitive_complexity']) {
+    if (!tables.some((t) => isObj(t) && clippyEnabled(t[lint]))) {
+      out.push(`Cargo.toml: enable clippy::${lint} under [workspace.lints.clippy] or [lints.clippy]`);
+    }
+  }
+  return out;
+}
+
+function biomeLintWarnings(name: string, src: string): string[] {
+  try {
+    const cfg: unknown = JSON.parse(name.endsWith('c') ? stripJsonComments(src) : src);
+    const rules = isObj(cfg) && isObj(cfg.linter) && isObj(cfg.linter.rules) ? cfg.linter.rules : undefined;
+    const complexity = rules && isObj(rules.complexity) ? rules.complexity : undefined;
+    if (biomeEnabled(complexity?.noExcessiveCognitiveComplexity)) return [];
+    return [`${name}: set linter rule complexity/noExcessiveCognitiveComplexity`];
+  } catch {
+    return [`${name}: cannot parse; check complexity/noExcessiveCognitiveComplexity by hand`];
+  }
+}
+
+// Parsed checks: lints count as enabled only at a level that reports.
 async function lintWarnings(root: string): Promise<string[]> {
   const out: string[] = [];
   const cargo = await readOptional(join(root, 'Cargo.toml'));
-  if (cargo !== null) {
-    const enabled = new Set<string>();
-    let inClippy = false;
-    for (const raw of cargo.split('\n')) {
-      const line = raw.trim();
-      if (line.startsWith('[')) inClippy = /^\[(workspace\.)?lints\.clippy\]$/.test(line);
-      else if (inClippy) enabled.add(line.split(/[\s=]/)[0] ?? '');
-    }
-    for (const lint of ['too_many_lines', 'cognitive_complexity']) {
-      if (!enabled.has(lint)) out.push(`Cargo.toml: enable clippy::${lint} under [workspace.lints.clippy] or [lints.clippy]`);
-    }
-  }
+  if (cargo !== null) out.push(...cargoLintWarnings(cargo));
   for (const name of ['biome.json', 'biome.jsonc']) {
     const biome = await readOptional(join(root, name));
     if (biome === null) continue;
-    if (!biome.includes('noExcessiveCognitiveComplexity')) out.push(`${name}: set linter rule complexity/noExcessiveCognitiveComplexity`);
+    out.push(...biomeLintWarnings(name, biome));
     break;
   }
   return out;
