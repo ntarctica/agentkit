@@ -1,6 +1,10 @@
 #!/bin/sh
 # Managed by agentkit. Do not edit.
 cd "$(git rev-parse --show-toplevel)" || exit 1
+# Git exports these to hooks. Verbs must not inherit them: a test that runs git in a temporary repository would
+# act on this one instead (index, branches, core.bare).
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY \
+  GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_QUARANTINE_PATH GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 
 run() {
   if command -v mise >/dev/null 2>&1 && [ -f mise.toml ]; then
