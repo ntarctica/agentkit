@@ -7,7 +7,7 @@ import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import { subprocessEnv } from '../eval/agents.ts';
 import type { Client } from './api.ts';
-import { client, listAll } from './api.ts';
+import { client, GitHubError, listAll } from './api.ts';
 import { installationToken } from './app.ts';
 import type { PrConfig, PrFile, PrReview } from './policy.ts';
 import {
@@ -352,17 +352,45 @@ export async function prPolicy(dir: string): Promise<number> {
   const [owner, name] = event.repository.full_name.split('/');
   const cfg = await loadConfig(dir);
   const gh = client(tok);
+  let facts: Awaited<ReturnType<typeof pullFacts>>;
   try {
-    return await prPolicyStatus(gh, owner, name, event.pull_request.number, cfg);
+    facts = await pullFacts(gh, owner, name, event.pull_request.number, cfg);
   } catch (e) {
-    console.error(`pr-policy: could not publish the commit status: ${(e as Error).message}`);
+    console.error(`pr-policy: could not read the pull request: ${(e as Error).message}`);
+    return 1;
+  }
+  // A fork PR gets a read-only token: no status can be posted, so the job's exit code carries the verdict.
+  let statuses = true;
+  try {
+    await postStatus(gh, owner, name, facts.headSha, 'pending', 'evaluating');
+  } catch (e) {
+    if (!(e instanceof GitHubError && e.status === 403)) {
+      console.error(`pr-policy: could not publish the commit status: ${(e as Error).message}`);
+      return 1;
+    }
+    statuses = false;
+    console.error('pr-policy: the token cannot write commit statuses (fork PR?); the verdict is this job’s exit code');
+  }
+  try {
+    return await prPolicyVerdict(gh, owner, name, facts, statuses);
+  } catch (e) {
+    const message = (e as Error).message;
+    console.error(`pr-policy: ${message}`);
+    // Never leave the required status at pending.
+    if (statuses) await postStatus(gh, owner, name, facts.headSha, 'error', clip(`pr-policy failed: ${message}`)).catch(() => {});
     return 1;
   }
 }
 
-async function prPolicyStatus(gh: Client, owner: string, name: string, n: number, cfg: PrConfig): Promise<number> {
-  const facts = await pullFacts(gh, owner, name, n, cfg);
-  await postStatus(gh, owner, name, facts.headSha, 'pending', 'evaluating');
+const clip = (s: string) => (s.length <= 140 ? s : `${s.slice(0, 139)}…`);
+
+async function prPolicyVerdict(
+  gh: Client,
+  owner: string,
+  name: string,
+  facts: Awaited<ReturnType<typeof pullFacts>>,
+  statuses: boolean,
+): Promise<number> {
   // The workflow passes the repository variable set by `agentkit yolo`; a PR cannot change it.
   const result = evaluate({ ...facts, yoloUntil: process.env.AGENTKIT_YOLO_UNTIL });
   const lines = [
@@ -379,6 +407,7 @@ async function prPolicyStatus(gh: Client, owner: string, name: string, n: number
   const text = lines.join('\n');
   if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, text);
   console.log(text);
+  if (!statuses) return result.ok ? 0 : 1;
   await postStatus(
     gh,
     owner,

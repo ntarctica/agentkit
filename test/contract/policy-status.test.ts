@@ -6,6 +6,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import * as core from '../../src/core/index.ts';
@@ -78,7 +79,7 @@ async function fakeGitHub(pr: Json, files: Json[], opts: { statusCode?: number }
   };
 }
 
-async function runPolicy(pr: Json, files: Json[], opts: { statusCode?: number } = {}) {
+async function runPolicy(pr: Json, files: Json[], opts: { statusCode?: number; summary?: string } = {}) {
   const gh = await fakeGitHub({ number: 5, node_id: 'PR_5', labels: [], user: { login: BOT }, head: { sha: HEAD }, ...pr }, files, opts);
   try {
     const dir = await tmpProject('shop');
@@ -97,7 +98,7 @@ async function runPolicy(pr: Json, files: Json[], opts: { statusCode?: number } 
           GITHUB_SERVER_URL: 'https://github.com',
           GITHUB_REPOSITORY: OWNER_REPO,
           GITHUB_RUN_ID: '777',
-          GITHUB_STEP_SUMMARY: join(dir, 'summary.md'),
+          GITHUB_STEP_SUMMARY: opts.summary ?? join(dir, 'summary.md'),
         },
       });
       let stdout = '';
@@ -144,9 +145,25 @@ test('a passing PR gets a success status', async () => {
 
 test('if the status cannot be published the job fails', async () => {
   const { r } = await runPolicy({ title: 'feat(app): change things', body: GOOD }, [{ filename: 'src/a.ts', additions: 1, deletions: 0 }], {
-    statusCode: 403,
+    statusCode: 500,
   });
   assert.notEqual(r.status, 0);
+});
+
+test('with a read-only token (fork PR) the job exit code carries the verdict', async () => {
+  const good = await runPolicy({ title: 'feat(app): change things', body: GOOD }, [{ filename: 'src/a.ts', additions: 1, deletions: 0 }], {
+    statusCode: 403,
+  });
+  assert.equal(good.r.status, 0, good.r.stderr);
+  assert.match(good.r.stderr, /cannot write commit statuses/);
+  const bad = await runPolicy(
+    { title: 'Changed stuff', body: '## Summary\n\nx\n' },
+    [{ filename: 'src/a.ts', additions: 1, deletions: 0 }],
+    {
+      statusCode: 403,
+    },
+  );
+  assert.equal(bad.r.status, 1);
 });
 
 test('the workflow job is not named pr-policy, may write statuses, and runs once per PR at a time', async () => {
@@ -159,4 +176,20 @@ test('the workflow job is not named pr-policy, may write statuses, and runs once
   assert.match(job, /statuses: write/);
   assert.match(job, /concurrency:\s*\n\s+group: pr-policy-\$\{\{ github\.event\.pull_request\.number \}\}\s*\n\s+cancel-in-progress: true/);
   assert.match(job, /pr-policy/, 'the job still runs the pr-policy command');
+});
+
+test('an error after the pending status ends in an error status, never a stuck pending', async () => {
+  // A directory as the summary path makes the append fail after the pending status went out.
+  const { r, statuses } = await runPolicy(
+    { title: 'feat(app): change things', body: GOOD },
+    [{ filename: 'src/a.ts', additions: 1, deletions: 0 }],
+    {
+      summary: tmpdir(),
+    },
+  );
+  assert.equal(r.status, 1);
+  assert.deepEqual(
+    statuses.map((s) => s.state),
+    ['pending', 'error'],
+  );
 });

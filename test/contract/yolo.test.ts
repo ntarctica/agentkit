@@ -176,7 +176,7 @@ test('sync passes the yolo variable to pr-policy, lets it enable auto-merge, and
   const dir = await tmpProject();
   await core.init(dir);
   const ci = await read(dir, '.github/workflows/agentkit.yml');
-  const job = ci.slice(ci.indexOf('pr-policy:'));
+  const job = ci.slice(ci.search(/^ {2}policy:/m));
   assert.match(job, /AGENTKIT_YOLO_UNTIL: \$\{\{ vars\.AGENTKIT_YOLO_UNTIL \}\}/);
   assert.match(job, /pull-requests: write/);
   const deny = JSON.parse(await read(dir, '.claude/settings.json')).permissions.deny as string[];
