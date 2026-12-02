@@ -2,4 +2,4 @@
 # Boundary suite: CLI and HTTP behavior.
 . "$(dirname "$0")/_node"
 # shellcheck disable=SC2086
-exec node --test $test_flags 'test/contract/**/*.test.ts'
+exec node --test $contract_flags 'test/contract/**/*.test.ts'

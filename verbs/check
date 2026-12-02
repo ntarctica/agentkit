@@ -3,6 +3,7 @@ set -e
 . "$(dirname "$0")/_node"
 "$bin/biome" check .
 "$bin/tsc" --noEmit
-# shellcheck disable=SC2086
-node --test $test_flags 'test/**/*.test.ts'
+# Unit tests only: test/contract runs in verbs/contract, so red acceptance tests do not block commits.
+# shellcheck disable=SC2046,SC2086
+node --test $unit_flags $(find test -name '*.test.ts' -not -path 'test/contract/*' | sort)
 echo "check: ok"

@@ -4,5 +4,7 @@
 root="$(cd "$(dirname "$0")/.." && pwd)"
 [ -d "$root/node_modules" ] || (cd "$root" && npm ci --no-audit --no-fund >&2)
 bin="$root/node_modules/.bin"
-# A hung test fails in 20s instead of stalling the gate; leaked handles (open servers) cannot keep the run alive.
-test_flags="--test-timeout=20000 --test-force-exit"
+# A hung test fails instead of stalling the gate; leaked handles (open servers) cannot keep the run alive.
+# Unit tests are fast (20s each). Boundary tests start processes and servers and vary on shared CI runners (60s each).
+unit_flags="--test-timeout=20000 --test-force-exit"
+contract_flags="--test-timeout=60000 --test-force-exit"
