@@ -71,6 +71,12 @@ Plans are session-scoped. Do not commit plan files. Durable decisions go in `.ag
 - Audit exceptions need an ecosystem (`npm` or `cargo`), a reason and an expiry date.
 - Hooks and CI run `node .agentkit/bin/deps.ts check`, which needs Node from `mise.toml`. Exclude `.agentkit/` from project linters.
 
+## Records
+
+- Designs live in the PR description ("Brief and design"), not in committed design docs.
+- Durable decisions: `.agentkit/project.md` under Decisions. System map: `.agentkit/architecture.json`.
+- Hard problems: `docs/hard-problems.md`, one entry per problem: `## N. Title`, `Status: solved (#PR) | designed | open`, then bullets `- Problem:`, `- Approach:`, `- Solution:`, `- Tradeoff:`. The PR that changes a problem updates its entry.
+
 ## Writing
 
 Applies to comments, docs, commit messages, PR text and replies.

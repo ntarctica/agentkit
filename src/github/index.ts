@@ -275,6 +275,7 @@ interface ApiPull {
 interface ApiFile {
   filename: string;
   previous_filename?: string;
+  status?: string;
   additions: number;
   deletions: number;
 }
@@ -282,7 +283,7 @@ interface ApiFile {
 // A rename is scored by both paths: moving a file out of a high-risk path is itself high risk.
 export function toPrFiles(files: ApiFile[]): PrFile[] {
   return files.flatMap((f) => [
-    { path: f.filename, additions: f.additions, deletions: f.deletions },
+    { path: f.filename, additions: f.additions, deletions: f.deletions, ...(f.status ? { status: f.status } : {}) },
     ...(f.previous_filename && f.previous_filename !== f.filename ? [{ path: f.previous_filename, additions: 0, deletions: 0 }] : []),
   ]);
 }
