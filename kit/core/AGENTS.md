@@ -71,6 +71,14 @@ Plans are session-scoped. Do not commit plan files. Durable decisions go in `.ag
 - Audit exceptions need an ecosystem (`npm` or `cargo`), a reason and an expiry date.
 - Hooks and CI run `node .agentkit/bin/deps.ts check`, which needs Node from `mise.toml`. Exclude `.agentkit/` from project linters.
 
+## Code shape
+
+- Files stay within the limits in `.agentkit/shape.json` (source 500 lines, test 1000 by default). `node .agentkit/bin/shape.ts check` enforces them in hooks and CI.
+- Do not add to a file that is over its limit. Split it first, by responsibility.
+- Files already over the limit are in the baseline. They may shrink but not grow; `node .agentkit/bin/shape.ts tighten` records smaller sizes.
+- Only the user edits `.agentkit/shape.json`.
+- Function length and complexity follow the language linters. Rust: `clippy.toml` thresholds, with `too_many_lines` and `cognitive_complexity` enabled. TypeScript: Biome `noExcessiveCognitiveComplexity`.
+
 ## Records
 
 - Designs live in the PR description ("Brief and design"), not in committed design docs.

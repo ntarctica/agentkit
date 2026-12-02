@@ -1,0 +1,27 @@
+{
+  "maxLines": {
+    "source": 500,
+    "test": 1000
+  },
+  "include": [
+    "**/*.rs",
+    "**/*.ts",
+    "**/*.tsx",
+    "**/*.js",
+    "**/*.mjs",
+    "**/*.py",
+    "**/*.go"
+  ],
+  "tests": [
+    "**/test/**",
+    "**/tests/**",
+    "**/*.test.*",
+    "**/*.spec.*",
+    "**/*_test.*"
+  ],
+  "exclude": [],
+  "baseline": {
+    "src/eval/index.ts": 560,
+    "src/github/index.ts": 614
+  }
+}

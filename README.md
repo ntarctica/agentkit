@@ -71,6 +71,10 @@ Limit: the agent can still reach your own `gh` login on the same machine. Deny r
 
 `.agentkit/deps.json` (project-owned) lists approved npm packages and crates. `node .agentkit/bin/deps.ts check` rejects unlisted, non-registry and out-of-lockfile dependencies offline. `verbs/audit` adds OSV advisories, a minimum release age and yanked crates. `node .agentkit/bin/deps.ts init` seeds the allowlist from current manifests.
 
+## Code shape
+
+`.agentkit/shape.json` (project-owned) sets line limits per file: source 500, test 1000 by default. `node .agentkit/bin/shape.ts check` runs in the pre-commit hook, the Stop hook and CI. `init` (run by `agentkit init`) records files already over the limit as a baseline; they may shrink but not grow, and `tighten` records smaller sizes. Only the user edits `shape.json`. Function size and complexity use the language linters: `agentkit init` writes a `clippy.toml` (80 lines, complexity 15, 6 arguments) for Cargo projects, and `agentkit status` warns when `clippy::too_many_lines`, `clippy::cognitive_complexity` or Biome `noExcessiveCognitiveComplexity` are not enabled.
+
 ## Architecture
 
 Each project can carry a system map in `.agentkit/architecture.json`: parts (apps, services, agents, stores, jobs, external systems, people), the links between them, walk-through flows, decisions with code evidence and cited sources, and up to five stories. The `map` workflow drafts a first map; the `architecture` workflow updates it with each design change. Files that belong to no part show as drift warnings in `agentkit status`.

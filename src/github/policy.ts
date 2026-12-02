@@ -79,6 +79,7 @@ export const ALWAYS_HIGH = ['.agentkit/pr.json'];
 export const YOLO_PROTECTED = [
   '.agentkit/pr.json',
   '.agentkit/deps.json',
+  '.agentkit/shape.json',
   '.agentkit/lock.json',
   '.agentkit/project.md',
   '.agentkit/bin/**',
