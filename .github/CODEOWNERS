@@ -2,6 +2,7 @@
 # GitHub reads this file from the base branch, so a pull request cannot remove the owner review it requires.
 /.agentkit/pr.json @ntarctica
 /.agentkit/deps.json @ntarctica
+/.agentkit/shape.json @ntarctica
 /.agentkit/lock.json @ntarctica
 /.agentkit/project.md @ntarctica
 /.agentkit/bin/** @ntarctica

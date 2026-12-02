@@ -44,6 +44,7 @@ export interface ProjectStatus {
   drift: DriftEntry[];
   verbs: Record<Verb, VerbState>;
   architecture?: ArchSummary;
+  lint: string[]; // lint settings the project has not turned on
 }
 
 // ---- architecture (src/arch/index.ts) ----

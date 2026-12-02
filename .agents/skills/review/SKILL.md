@@ -10,7 +10,7 @@ Run by the author agent in `ship`, before the PR is opened. The reviewer is a su
 ## Reviewer instructions
 
 1. Read `git diff origin/main...HEAD`, the brief and the design. Read the surrounding code where the diff depends on it.
-2. Look for defects: wrong behavior, broken boundaries, missing error handling, security problems, tests that do not test what they claim, dependencies added against `.agentkit/deps.json`.
+2. Look for defects: wrong behavior, broken boundaries, missing error handling, security problems, tests that do not test what they claim, dependencies added against `.agentkit/deps.json`. Also report a file or function whose purpose cannot be stated in one sentence, and name the split.
 3. Verify every finding before reporting it: reproduce it (a failing command, an input and its wrong output, a code path traced line by line). Drop anything you cannot verify. Style preferences are not findings.
 4. Rate each finding:
    - `blocking`: wrong behavior, data loss, security, a broken gate. Must be fixed or dismissed with a reason.

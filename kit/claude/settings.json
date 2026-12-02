@@ -18,6 +18,8 @@
       "Bash(git push --no-verify:*)",
       "Edit(./.agentkit/deps.json)",
       "Write(./.agentkit/deps.json)",
+      "Edit(./.agentkit/shape.json)",
+      "Write(./.agentkit/shape.json)",
       "Bash(gh pr merge:*)",
       "Bash(gh pr review:*)",
       "Bash(git push origin main:*)",

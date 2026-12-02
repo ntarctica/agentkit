@@ -13,6 +13,8 @@ import { CONFIG_PATH, kitInfo, PROJECT_PATH, render, STUB_MARKER, substitute } f
 const execFileP = promisify(execFile);
 const DEPS_SCRIPT = '.agentkit/bin/deps.ts';
 const DEPS_CONFIG = '.agentkit/deps.json';
+const SHAPE_SCRIPT = '.agentkit/bin/shape.ts';
+const SHAPE_CONFIG = '.agentkit/shape.json';
 
 const exists = (path: string): Promise<boolean> =>
   stat(path).then(
@@ -73,6 +75,14 @@ export async function init(dir: string, opts: SyncOptions = {}): Promise<SyncRes
   if (!opts.dryRun && !(await exists(join(root, DEPS_CONFIG)))) {
     await execFileP(process.execPath, [join(root, DEPS_SCRIPT), 'init'], { cwd: root });
     created.push(DEPS_CONFIG);
+  }
+  if (!opts.dryRun && !(await exists(join(root, SHAPE_CONFIG)))) {
+    await execFileP(process.execPath, [join(root, SHAPE_SCRIPT), 'init'], { cwd: root });
+    created.push(SHAPE_CONFIG);
+  }
+  if (!opts.dryRun && (await exists(join(root, 'Cargo.toml'))) && !(await exists(join(root, 'clippy.toml')))) {
+    await writeManaged(join(root, 'clippy.toml'), await readFile(join(opts.kitDir ?? KIT_DIR, 'stubs/clippy.toml'), 'utf8'), 0o644);
+    created.push('clippy.toml');
   }
   return { ...result, written: [...created, ...result.written] };
 }
@@ -168,6 +178,31 @@ async function verbState(root: string, verb: Verb): Promise<VerbState> {
   return content.includes(STUB_MARKER) ? 'stub' : 'implemented';
 }
 
+// Text checks: a lint key counts as enabled when it appears in a clippy lints table of the root Cargo.toml.
+async function lintWarnings(root: string): Promise<string[]> {
+  const out: string[] = [];
+  const cargo = await readOptional(join(root, 'Cargo.toml'));
+  if (cargo !== null) {
+    const enabled = new Set<string>();
+    let inClippy = false;
+    for (const raw of cargo.split('\n')) {
+      const line = raw.trim();
+      if (line.startsWith('[')) inClippy = /^\[(workspace\.)?lints\.clippy\]$/.test(line);
+      else if (inClippy) enabled.add(line.split(/[\s=]/)[0] ?? '');
+    }
+    for (const lint of ['too_many_lines', 'cognitive_complexity']) {
+      if (!enabled.has(lint)) out.push(`Cargo.toml: enable clippy::${lint} under [workspace.lints.clippy] or [lints.clippy]`);
+    }
+  }
+  for (const name of ['biome.json', 'biome.jsonc']) {
+    const biome = await readOptional(join(root, name));
+    if (biome === null) continue;
+    if (!biome.includes('noExcessiveCognitiveComplexity')) out.push(`${name}: set linter rule complexity/noExcessiveCognitiveComplexity`);
+    break;
+  }
+  return out;
+}
+
 // Drift is computed only for managed projects; an unmanaged project reports none.
 export async function status(dir: string): Promise<ProjectStatus> {
   const root = resolve(dir);
@@ -185,6 +220,7 @@ export async function status(dir: string): Promise<ProjectStatus> {
     drift,
     verbs,
     architecture: await archSummary(root),
+    lint: await lintWarnings(root),
   };
 }
 

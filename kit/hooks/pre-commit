@@ -40,5 +40,15 @@ if [ -f package.json ] || [ -f Cargo.toml ]; then
   deps check || exit 1
 fi
 
+# Code shape: file size limits and baseline in .agentkit/shape.json.
+# Without node the check cannot run; CI still enforces it.
+if [ -f .agentkit/bin/shape.ts ]; then
+  if command -v mise >/dev/null 2>&1 && [ -f mise.toml ] || command -v node >/dev/null 2>&1; then
+    run node .agentkit/bin/shape.ts check || exit 1
+  else
+    echo "agentkit: node not found; code shape check skipped" >&2
+  fi
+fi
+
 gate fmt --check || exit 1
 gate check || exit 1

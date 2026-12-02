@@ -30,12 +30,17 @@ jobs:
           if [ -f bin/agentkit.js ] && grep -q '"name": "agentkit"' package.json 2>/dev/null; then
             node bin/agentkit.js verify
           else
-            mise x node@lts -- npx -y github:ntarctica/agentkit#d0edb2009966e83ed638b8798a7a3894fba6fdf3 verify
+            mise x node@lts -- npx -y github:ntarctica/agentkit#0528eb655c67b2b7b7f5ba3a63ce504b2f1ecd55 verify
           fi
       - name: dependency policy
         run: |
           if [ -f package.json ] || [ -f Cargo.toml ]; then
             mise x node@lts -- node .agentkit/bin/deps.ts check
+          fi
+      - name: code shape
+        run: |
+          if [ -f .agentkit/bin/shape.ts ]; then
+            mise x node@lts -- node .agentkit/bin/shape.ts check
           fi
       - name: cargo lockfile
         run: |
@@ -111,5 +116,5 @@ jobs:
           if [ -f bin/agentkit.js ] && grep -q '"name": "agentkit"' package.json 2>/dev/null; then
             node bin/agentkit.js pr-policy
           else
-            mise x node@lts -- npx -y github:ntarctica/agentkit#d0edb2009966e83ed638b8798a7a3894fba6fdf3 pr-policy
+            mise x node@lts -- npx -y github:ntarctica/agentkit#0528eb655c67b2b7b7f5ba3a63ce504b2f1ecd55 pr-policy
           fi

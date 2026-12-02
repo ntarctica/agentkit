@@ -30,6 +30,17 @@ if [ -f package.json ] || [ -f Cargo.toml ]; then
   fi
 fi
 
+if [ "$status" -eq 0 ] && [ -f .agentkit/bin/shape.ts ]; then
+  # Without node the check cannot run; CI still enforces it.
+  if command -v mise >/dev/null 2>&1 && [ -f mise.toml ] || command -v node >/dev/null 2>&1; then
+    gate="code shape"
+    out=$(run node .agentkit/bin/shape.ts check 2>&1)
+    status=$?
+  else
+    echo "agentkit: node not found; code shape check skipped" >&2
+  fi
+fi
+
 if [ "$status" -eq 0 ]; then
   if [ ! -f verbs/check ] || grep -q 'agentkit: unimplemented' verbs/check; then
     rm -f "$counter"

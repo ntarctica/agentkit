@@ -1,0 +1,5 @@
+# Function size and complexity thresholds for clippy. The lints are off until enabled in Cargo.toml under
+# [workspace.lints.clippy] or [lints.clippy]: too_many_lines = "warn", cognitive_complexity = "warn".
+too-many-lines-threshold = 80
+cognitive-complexity-threshold = 15
+too-many-arguments-threshold = 6

@@ -37,6 +37,11 @@ jobs:
           if [ -f package.json ] || [ -f Cargo.toml ]; then
             mise x node@lts -- node .agentkit/bin/deps.ts check
           fi
+      - name: code shape
+        run: |
+          if [ -f .agentkit/bin/shape.ts ]; then
+            mise x node@lts -- node .agentkit/bin/shape.ts check
+          fi
       - name: cargo lockfile
         run: |
           if [ -f Cargo.toml ]; then
