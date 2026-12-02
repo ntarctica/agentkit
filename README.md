@@ -1,6 +1,6 @@
 # agentkit
 
-Syncs an agent development harness into projects: instructions, workflows, deterministic gates, CI. Runs model × harness evals. Local web UI for both.
+Syncs an agent development harness into projects: instructions, workflows, deterministic gates, CI. Runs model × harness evals. Writes one HTML page that explains each project.
 
 ## Install
 
@@ -15,7 +15,7 @@ cd ~/src/agentkit && mise install && npm install && npm link
 agentkit init ~/src/project     # managed files + project-owned stubs
 agentkit sync ~/src/project     # re-render after agentkit changes
 agentkit verify                 # exit 1 on drift (CI runs this)
-agentkit ui                     # http://127.0.0.1:4717, scans ~/src
+agentkit tour                   # write .agentkit/tour.html
 ```
 
 After `init`: implement `verbs/*`, fill in `.agentkit/project.md`, set toolchain in `mise.toml`, run `agentkit sync`.
@@ -73,7 +73,14 @@ Limit: the agent can still reach your own `gh` login on the same machine. Deny r
 
 ## Architecture
 
-Each project can carry a system map in `.agentkit/architecture.json`: parts (apps, services, agents, stores, jobs, external systems, people), the links between them, and walk-through flows. `agentkit ui` shows it per project. Click a part for its files and recent commits, step through a flow, compare a proposed change against the current map, and scrub the map's history. The `map` workflow drafts a first map; the `architecture` workflow updates it with each design change. Files that belong to no part show as drift warnings.
+Each project can carry a system map in `.agentkit/architecture.json`: parts (apps, services, agents, stores, jobs, external systems, people), the links between them, walk-through flows, decisions with code evidence and cited sources, and up to five stories. The `map` workflow drafts a first map; the `architecture` workflow updates it with each design change. Files that belong to no part show as drift warnings in `agentkit status`.
+
+## Project tour
+
+`agentkit tour` writes one self-contained HTML page for the project in the current directory: stories first, then the system picture, decisions, hard problems, review debates and flows, grounded in code evidence and the project's records (hard problems, merged PRs and their review records). It starts no server.
+
+- `--out <file>`: write to this path. Default `.agentkit/tour.html`.
+- `--proposed`: build the page from `.agentkit/architecture.proposed.json` instead of the current map, to review a proposal before it is committed.
 
 ## Evals
 

@@ -1,7 +1,7 @@
 {
   "name": "agentkit",
   "version": "0.1.0",
-  "description": "Sync agent harness files across projects. Gates, workflows, evals, web UI.",
+  "description": "Sync agent harness files across projects. Gates, workflows, evals, project tour.",
   "type": "module",
   "bin": {
     "agentkit": "bin/agentkit.js"
@@ -10,7 +10,6 @@
     "bin",
     "dist",
     "kit",
-    "ui",
     "sandbox",
     "evals/suites"
   ],
@@ -29,5 +28,8 @@
     "@types/node": "^26.6.6",
     "typescript": "^7.0.2"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "elkjs": "0.12.1"
+  }
 }
