@@ -1,6 +1,10 @@
 #!/bin/sh
 # Managed by agentkit. Do not edit.
 cd "$(git rev-parse --show-toplevel)" || exit 1
+# Git exports repository-local variables (GIT_DIR, GIT_INDEX_FILE, ...) to hooks. Verbs must not inherit them: a
+# test that runs git in a temporary repository would act on this one instead (index, branches, core.bare).
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 
 run() {
   if command -v mise >/dev/null 2>&1 && [ -f mise.toml ]; then
