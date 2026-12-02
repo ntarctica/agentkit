@@ -1,7 +1,7 @@
 // Unit tests for kit/bin/shape.ts, run as a script in a throwaway git repo.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -125,4 +125,110 @@ test('missing config: check passes with a hint, tighten fails; unknown command e
   assert.match(c.out, /no \.agentkit\/shape\.json; run: node \.agentkit\/bin\/shape\.ts init/);
   assert.equal(shape(dir, 'tighten').status, 1);
   assert.equal(shape(dir, 'bogus').status, 2);
+});
+
+function plainDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'shape-nogit-'));
+  mkdirSync(join(dir, '.agentkit/bin'), { recursive: true });
+  copyFileSync(join(PKG_ROOT, 'kit/bin/shape.ts'), join(dir, '.agentkit/bin/shape.ts'));
+  return dir;
+}
+
+function commitAll(dir: string): void {
+  const git = (...a: string[]) =>
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { cwd: dir });
+  git('add', '-A');
+  git('commit', '-q', '-m', 'init');
+}
+
+test('outside a git repository: init writes an empty baseline, check and tighten skip', () => {
+  const dir = plainDir();
+  put(dir, 'src/big.ts', lines(900));
+  const i = shape(dir, 'init');
+  assert.equal(i.status, 0, i.out);
+  assert.match(i.out, /not a git repository/);
+  assert.deepEqual(config(dir).baseline, {});
+  const c = shape(dir, 'check');
+  assert.equal(c.status, 0, c.out);
+  assert.match(c.out, /shape: not a git repository; skipped/);
+  const t = shape(dir, 'tighten');
+  assert.equal(t.status, 0, t.out);
+  assert.match(t.out, /not a git repository/);
+});
+
+test('a file name containing a backslash is measured', () => {
+  const dir = repo();
+  shape(dir, 'init');
+  put(dir, 'src\\big.ts', lines(501));
+  const r = shape(dir, 'check');
+  assert.equal(r.status, 1, r.out);
+  assert.match(r.out, /big\.ts: 501 lines/);
+});
+
+test('directories, symlinks and gitlinks are not measured', () => {
+  const dir = repo();
+  shape(dir, 'init');
+  mkdirSync(join(dir, 'weird.ts'));
+  put(dir, 'weird.ts/x.txt', 'x\n');
+  symlinkSync('src', join(dir, 'linkdir.ts'));
+  put(dir, 'real.ts', lines(3));
+  symlinkSync('real.ts', join(dir, 'link.ts'));
+  const r = shape(dir, 'check');
+  assert.equal(r.status, 0, r.out);
+  const sub = mkdtempSync(join(tmpdir(), 'shape-sub-'));
+  execFileSync('git', ['init', '-q'], { cwd: sub });
+  put(sub, 'a.txt', 'a\n');
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'add', '-A'], { cwd: sub });
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'x'], { cwd: sub });
+  execFileSync('git', ['-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', sub, 'mod.ts'], { cwd: dir });
+  const g = shape(dir, 'check');
+  assert.equal(g.status, 0, g.out);
+});
+
+test('a tracked config that is deleted fails check and blocks init; untracked keeps the skip', () => {
+  const dir = repo({ 'a.ts': lines(2) });
+  shape(dir, 'init');
+  commitAll(dir);
+  unlinkSync(join(dir, '.agentkit/shape.json'));
+  const c = shape(dir, 'check');
+  assert.equal(c.status, 1);
+  assert.match(c.out, /shape: \.agentkit\/shape\.json is tracked but missing; restore it \(git checkout -- \.agentkit\/shape\.json\)/);
+  const i = shape(dir, 'init');
+  assert.equal(i.status, 1);
+  assert.match(i.out, /is tracked but missing|is tracked/);
+});
+
+test('init refuses when the config is tracked in HEAD even if present-but-reset', () => {
+  const dir = repo({ 'a.ts': lines(2) });
+  shape(dir, 'init');
+  commitAll(dir);
+  unlinkSync(join(dir, '.agentkit/shape.json'));
+  assert.equal(shape(dir, 'init').status, 1);
+  assert.equal(existsSync(join(dir, '.agentkit/shape.json')), false);
+});
+
+test('default include covers jsx, cjs, mts and cts', () => {
+  const dir = repo();
+  shape(dir, 'init');
+  for (const ext of ['jsx', 'cjs', 'mts', 'cts']) put(dir, `src/big.${ext}`, lines(501));
+  const r = shape(dir, 'check');
+  assert.equal(r.status, 1);
+  for (const ext of ['jsx', 'cjs', 'mts', 'cts']) assert.match(r.out, new RegExp(`big\\.${ext}: 501 lines`));
+});
+
+test('line endings: CRLF, LF and lone CR each count once', () => {
+  const dir = repo();
+  shape(dir, 'init');
+  put(dir, 'crlf.ts', 'x\r\n'.repeat(501));
+  put(dir, 'cr.ts', 'x\r'.repeat(501));
+  put(dir, 'mixed.ts', `${'x\r\n'.repeat(250)}${'x\n'.repeat(125)}${'x\r'.repeat(125)}`);
+  put(dir, 'tailcr.ts', `${'x\r'.repeat(499)}x`);
+  const r = shape(dir, 'check');
+  assert.equal(r.status, 1);
+  assert.match(r.out, /crlf\.ts: 501 lines/);
+  assert.match(r.out, /cr\.ts: 501 lines/);
+  assert.doesNotMatch(r.out, /mixed\.ts/);
+  assert.doesNotMatch(r.out, /tailcr\.ts/);
+  put(dir, 'tailcr.ts', `${'x\r'.repeat(500)}x`);
+  assert.match(shape(dir, 'check').out, /tailcr\.ts: 501 lines/);
 });

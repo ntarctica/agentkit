@@ -8,7 +8,7 @@
     ".agentkit/bin/guard.ts": "e1827627fa46ee427ea7d1fb3d0c65d0e84afb8cc6d15d98d9d3fba191ad2b05",
     ".agentkit/bin/npm.ts": "a4585767bcf58e95901cc49571bb65652d30ec6b4bd19ea578949fc9024d76cc",
     ".agentkit/bin/package.json": "5a065fe7d8eab2a582f428e11c2ea63aaf70607a54f69cfd5c711b5c53d91b32",
-    ".agentkit/bin/shape.ts": "e57a6422d5a3987ac2570ec943ec4364c209bed46c10e10924e0a34bb4ac6f98",
+    ".agentkit/bin/shape.ts": "ddf7c408bb5b52be17d96374cf2ea7fbc0f7cc2833ab9566d11e13bd97eba455",
     ".agentkit/bin/toml.ts": "8bbc12255df4f99ec34e037a5bd0d2cc4d12538a018a35c88137494fd3bcbc3e",
     ".agentkit/hooks/post-edit.sh": "09f852b3faee22edacc37d3cc18822de7190df33939867b874799599d1bd1960",
     ".agentkit/hooks/pre-bash.sh": "5f909199c565c7ad88b8bd18af27be1a184b041a30f16ad50072296a042aca7f",

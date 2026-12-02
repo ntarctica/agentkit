@@ -5,7 +5,7 @@
 //   check    fail on files over their limit and on baseline files that grew
 //   tighten  lower baseline sizes to current ones and drop files now within their limit
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -28,7 +28,7 @@ interface ShapeConfig {
 
 const defaults = (): ShapeConfig => ({
   maxLines: { source: 500, test: 1000 },
-  include: ['**/*.rs', '**/*.ts', '**/*.tsx', '**/*.js', '**/*.mjs', '**/*.py', '**/*.go'],
+  include: ['**/*.rs', '**/*.ts', '**/*.tsx', '**/*.jsx', '**/*.js', '**/*.mjs', '**/*.cjs', '**/*.mts', '**/*.cts', '**/*.py', '**/*.go'],
   tests: ['**/test/**', '**/tests/**', '**/*.test.*', '**/*.spec.*', '**/*_test.*'],
   exclude: [],
   baseline: {},
@@ -112,18 +112,57 @@ function writeConfig(root: string, cfg: ShapeConfig): void {
   writeFileSync(path, `${JSON.stringify(cfg, null, 2)}\n`);
 }
 
-// Physical lines: newline count, plus one for a final line without a newline.
+// Physical lines: CRLF, LF and lone CR each end one line, plus one for a final line without a terminator.
 function countLines(path: string): number {
   const buf = readFileSync(path);
   let n = 0;
-  for (const b of buf) if (b === 0x0a) n++;
-  if (buf.length > 0 && buf[buf.length - 1] !== 0x0a) n++;
+  for (let i = 0; i < buf.length; i++) {
+    const b = buf[i];
+    if (b === 0x0a || (b === 0x0d && buf[i + 1] !== 0x0a)) n++;
+  }
+  const last = buf[buf.length - 1];
+  if (buf.length > 0 && last !== 0x0a && last !== 0x0d) n++;
   return n;
 }
 
+function inGitRepo(root: string): boolean {
+  try {
+    return (
+      execFileSync('git', ['rev-parse', '--is-inside-work-tree'], {
+        cwd: root,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim() === 'true'
+    );
+  } catch {
+    return false;
+  }
+}
+
+function trackedInHead(root: string): boolean {
+  try {
+    execFileSync('git', ['cat-file', '-e', `HEAD:${CONFIG_REL}`], { cwd: root, stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const NOT_GIT = 'shape: not a git repository';
+const TRACKED_MISSING = `shape: ${CONFIG_REL} is tracked but missing; restore it (git checkout -- ${CONFIG_REL})`;
+
+// git prints paths with '/', so a backslash is part of a file name.
 function listFiles(root: string): string[] {
   const out = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
-  return [...new Set(out.split('\0').filter(Boolean))].map((p) => p.replace(/\\/g, '/')).sort();
+  return [...new Set(out.split('\0').filter(Boolean))].sort();
+}
+
+function isRegularFile(path: string): boolean {
+  try {
+    return lstatSync(path).isFile();
+  } catch {
+    return false;
+  }
 }
 
 const limitOf = (cfg: ShapeConfig, path: string): number => (matchesAny(path, cfg.tests) ? cfg.maxLines.test : cfg.maxLines.source);
@@ -133,7 +172,7 @@ function measure(root: string, cfg: ShapeConfig): Map<string, number> {
   const sizes = new Map<string, number>();
   const skip = cfg.exclude.map((e) => e.path);
   for (const p of listFiles(root)) {
-    if (!matchesAny(p, cfg.include) || matchesAny(p, skip) || !existsSync(join(root, p))) continue;
+    if (!matchesAny(p, cfg.include) || matchesAny(p, skip) || !isRegularFile(join(root, p))) continue;
     sizes.set(p, countLines(join(root, p)));
   }
   return sizes;
@@ -144,9 +183,17 @@ function init(root: string): number {
     console.error(`shape: ${CONFIG_REL} exists; edit it instead`);
     return 1;
   }
+  const git = inGitRepo(root);
+  if (git && trackedInHead(root)) {
+    console.error(TRACKED_MISSING);
+    return 1;
+  }
   const cfg = defaults();
-  for (const [p, n] of measure(root, cfg)) {
-    if (n > limitOf(cfg, p)) cfg.baseline[p] = n;
+  if (!git) console.log(`${NOT_GIT}; wrote an empty baseline. Run init again after git init to record existing large files.`);
+  else {
+    for (const [p, n] of measure(root, cfg)) {
+      if (n > limitOf(cfg, p)) cfg.baseline[p] = n;
+    }
   }
   writeConfig(root, cfg);
   const recorded = Object.entries(cfg.baseline);
@@ -156,8 +203,16 @@ function init(root: string): number {
 }
 
 function check(root: string): number {
+  if (!inGitRepo(root)) {
+    console.log(`${NOT_GIT}; skipped`);
+    return 0;
+  }
   const cfg = loadConfig(root);
   if (cfg === null) {
+    if (trackedInHead(root)) {
+      console.error(TRACKED_MISSING);
+      return 1;
+    }
     console.log(`no ${CONFIG_REL}; run: ${INIT_HINT}`);
     return 0;
   }
@@ -183,6 +238,10 @@ function check(root: string): number {
 }
 
 function tighten(root: string): number {
+  if (!inGitRepo(root)) {
+    console.log(`${NOT_GIT}; skipped`);
+    return 0;
+  }
   const cfg = loadConfig(root);
   if (cfg === null) {
     console.log(`no ${CONFIG_REL}; run: ${INIT_HINT}`);
