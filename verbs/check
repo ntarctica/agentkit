@@ -3,6 +3,11 @@ set -e
 . "$(dirname "$0")/_node"
 "$bin/biome" check .
 "$bin/tsc" --noEmit
+# Unit tests only: test/contract runs in verbs/contract, so red acceptance tests do not block commits.
+# An empty list would make node fall back to default discovery (contract included); a space would split a path.
+units=$(find test -name '*.test.ts' -not -path 'test/contract/*' | sort)
+[ -n "$units" ] || { echo "verbs/check: no unit tests found outside test/contract" >&2; exit 1; }
+case "$units" in *' '*) echo "verbs/check: test paths must not contain spaces" >&2; exit 1 ;; esac
 # shellcheck disable=SC2086
-node --test $test_flags 'test/**/*.test.ts'
+node --test $unit_flags $units
 echo "check: ok"

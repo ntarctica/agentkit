@@ -1,4 +1,4 @@
 #!/usr/bin/env sh
 . "$(dirname "$0")/_node"
 # shellcheck disable=SC2086
-exec node --test $test_flags 'test/**/*.test.ts'
+exec node --test $contract_flags 'test/**/*.test.ts'
