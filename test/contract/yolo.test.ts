@@ -37,7 +37,9 @@ High: payments code.
 
 ## Brief and design
 
-Brief approved in session.
+Goal: self-merge high-risk PRs in yolo mode.
+Alternatives: a permanent bypass (no expiry).
+Risks: none.
 
 ## Tests and gates
 

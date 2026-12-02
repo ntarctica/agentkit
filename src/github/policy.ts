@@ -14,6 +14,7 @@ export interface PrFile {
   path: string;
   additions: number;
   deletions: number;
+  status?: string; // GitHub file status; 'removed' files are exempt from the visuals rule
 }
 
 export interface PrReview {
@@ -238,6 +239,19 @@ export function yoloState(until: string | null | undefined, now: Date = new Date
   return { active: true, reason: `yolo is on until ${date}` };
 }
 
+// The approved design in compact form: Goal and Alternatives lines with text, or a Trivial line with a reason.
+// A field counts when its label starts a line (optionally bulleted or bold) and its value is not a bare
+// `<placeholder>` left from the template.
+function hasDesign(text: string): boolean {
+  const filled = (label: string) =>
+    text.split('\n').some((line) => {
+      const m = new RegExp(`^\\s*(?:[-*]\\s+)?(?:\\*\\*)?${label}:(?:\\*\\*)?[ \\t]*(.*)$`).exec(line);
+      const value = m?.[1].trim() ?? '';
+      return value !== '' && !/^<[^>]*>$/.test(value);
+    });
+  return (filled('Goal') && filled('Alternatives')) || filled('Trivial');
+}
+
 export function evaluate(input: PolicyInput): PolicyResult {
   const failures: string[] = [];
   const { tier, reasons } = riskTier(input);
@@ -257,6 +271,12 @@ export function evaluate(input: PolicyInput): PolicyResult {
     else if (!withoutComments(s.get(name) ?? '').trim()) failures.push(`description: section "## ${name}" is empty`);
   }
 
+  if (s.has('Brief and design') && !hasDesign(withoutComments(s.get('Brief and design') ?? ''))) {
+    failures.push(
+      'description: "## Brief and design" needs the approved design (Goal:, Design:, Alternatives:, Risks:) or "Trivial: <reason>"',
+    );
+  }
+
   const { record, error } = parseReviewRecord(input.body);
   if (error) failures.push(error);
   for (const f of record?.findings ?? []) {
@@ -268,7 +288,7 @@ export function evaluate(input: PolicyInput): PolicyResult {
     else if (f.resolution.kind === 'fixed' && !f.recheck) failures.push(`review: fixed blocking finding ${f.id} has no recheck`);
   }
 
-  const ui = input.files.filter((f) => matchesAny(f.path, input.config.ui)).map((f) => f.path);
+  const ui = input.files.filter((f) => f.status !== 'removed' && matchesAny(f.path, input.config.ui)).map((f) => f.path);
   if (ui.length) {
     const visuals = s.get('Visuals') ?? '';
     const images = visuals.match(/!\[[^\]]*\]\([^)]+\)/g) ?? [];
