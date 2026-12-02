@@ -270,6 +270,7 @@ interface ApiPull {
   body: string | null;
   labels: Array<{ name: string }>;
   user: { login: string };
+  head: { sha: string };
 }
 
 interface ApiFile {
@@ -306,7 +307,34 @@ async function pullFacts(gh: Client, owner: string, name: string, n: number, cfg
     author: pr.user.login,
     config: cfg,
     nodeId: pr.node_id,
+    headSha: pr.head.sha,
   };
+}
+
+const STATUS_CONTEXT = 'pr-policy';
+const STATUS_DESCRIPTION_MAX = 140;
+
+function truncate(text: string, max: number): string {
+  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
+}
+
+// The first failure leads; the count of the rest is appended only when it still fits in the description limit.
+function failureDescription(failures: string[]): string {
+  const first = truncate(failures[0] ?? 'policy failed', STATUS_DESCRIPTION_MAX);
+  if (failures.length < 2) return first;
+  const more = ` (+${failures.length - 1} more)`;
+  return first.length + more.length <= STATUS_DESCRIPTION_MAX ? first + more : first;
+}
+
+// One status per context per commit: a later run replaces an earlier verdict instead of adding a check run.
+async function postStatus(gh: Client, owner: string, name: string, sha: string, state: string, description: string) {
+  const { GITHUB_SERVER_URL: server, GITHUB_REPOSITORY: repo, GITHUB_RUN_ID: run } = process.env;
+  await gh.request('POST', `/repos/${owner}/${name}/statuses/${sha}`, {
+    state,
+    context: STATUS_CONTEXT,
+    description,
+    ...(server && repo && run ? { target_url: `${server}/${repo}/actions/runs/${run}` } : {}),
+  });
 }
 
 export async function prPolicy(dir: string): Promise<number> {
@@ -324,7 +352,17 @@ export async function prPolicy(dir: string): Promise<number> {
   const [owner, name] = event.repository.full_name.split('/');
   const cfg = await loadConfig(dir);
   const gh = client(tok);
-  const facts = await pullFacts(gh, owner, name, event.pull_request.number, cfg);
+  try {
+    return await prPolicyStatus(gh, owner, name, event.pull_request.number, cfg);
+  } catch (e) {
+    console.error(`pr-policy: could not publish the commit status: ${(e as Error).message}`);
+    return 1;
+  }
+}
+
+async function prPolicyStatus(gh: Client, owner: string, name: string, n: number, cfg: PrConfig): Promise<number> {
+  const facts = await pullFacts(gh, owner, name, n, cfg);
+  await postStatus(gh, owner, name, facts.headSha, 'pending', 'evaluating');
   // The workflow passes the repository variable set by `agentkit yolo`; a PR cannot change it.
   const result = evaluate({ ...facts, yoloUntil: process.env.AGENTKIT_YOLO_UNTIL });
   const lines = [
@@ -341,6 +379,14 @@ export async function prPolicy(dir: string): Promise<number> {
   const text = lines.join('\n');
   if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, text);
   console.log(text);
+  await postStatus(
+    gh,
+    owner,
+    name,
+    facts.headSha,
+    result.ok ? 'success' : 'failure',
+    result.ok ? `${result.tier} risk: all checks pass` : failureDescription(result.failures),
+  );
   // `pr create` enables auto-merge for low risk; a high-risk PR cleared by yolo gets it here.
   if (result.ok && result.tier === 'high' && result.merge === 'auto') {
     try {
@@ -353,7 +399,7 @@ export async function prPolicy(dir: string): Promise<number> {
       console.log(`pr-policy: yolo: could not enable auto-merge: ${(e as Error).message}`);
     }
   }
-  return result.ok ? 0 : 1;
+  return 0;
 }
 
 export async function prStatus(dir: string, opts: { pr?: string }): Promise<number> {

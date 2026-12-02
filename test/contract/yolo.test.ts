@@ -337,6 +337,8 @@ test('agentkit yolo refuses more than 30 days, a past date or a bad argument bef
   }
 });
 
+const HEAD_SHA = 'b'.repeat(40);
+
 async function runPolicy(files: Json[], yoloUntil: string) {
   const gh = await fakeGitHub((q) => {
     if (q.path === `/repos/${OWNER_REPO}/pulls/5`)
@@ -349,8 +351,10 @@ async function runPolicy(files: Json[], yoloUntil: string) {
           body: BODY,
           labels: [{ name: 'risk:high' }],
           user: { login: BOT },
+          head: { sha: HEAD_SHA },
         },
       ];
+    if (q.method === 'POST' && q.path === `/repos/${OWNER_REPO}/statuses/${HEAD_SHA}`) return [201, {}];
     if (q.path === `/repos/${OWNER_REPO}/pulls/5/files`) return [200, files];
     if (q.path === `/repos/${OWNER_REPO}/pulls/5/reviews`) return [200, []];
     if (q.path === '/graphql') return [200, { data: { enablePullRequestAutoMerge: { pullRequest: { number: 5 } } } }];
@@ -371,15 +375,17 @@ async function runPolicy(files: Json[], yoloUntil: string) {
         AGENTKIT_YOLO_UNTIL: yoloUntil,
       },
     });
-    return { r, summary: await readFile(summary, 'utf8').catch(() => ''), requests: gh.requests };
+    const statuses = gh.requests.filter((q) => q.method === 'POST' && q.path.includes('/statuses/')).map((q) => q.body as Json);
+    return { r, summary: await readFile(summary, 'utf8').catch(() => ''), requests: gh.requests, statuses };
   } finally {
     await gh.close();
   }
 }
 
 test('pr-policy with yolo on passes a high-risk PR without approval, enables squash auto-merge and says so', async () => {
-  const { r, summary, requests } = await runPolicy([{ filename: 'src/payments/refund.ts', additions: 3, deletions: 1 }], day(3));
+  const { r, summary, requests, statuses } = await runPolicy([{ filename: 'src/payments/refund.ts', additions: 3, deletions: 1 }], day(3));
   assert.equal(r.status, 0, r.stderr + summary);
+  assert.equal(statuses.at(-1)?.state, 'success');
   assert.match(summary, new RegExp(`yolo.*until ${day(3)}`, 'i'));
   const auto = requests.find((q) => q.path === '/graphql');
   assert.ok(auto, 'auto-merge requested');
@@ -389,14 +395,15 @@ test('pr-policy with yolo on passes a high-risk PR without approval, enables squ
 });
 
 test('pr-policy with yolo on fails a PR touching a protected path and does not enable auto-merge', async () => {
-  const { r, summary, requests } = await runPolicy(
+  const { r, summary, requests, statuses } = await runPolicy(
     [
       { filename: 'src/payments/refund.ts', additions: 3, deletions: 1 },
       { filename: 'verbs/check', additions: 1, deletions: 1 },
     ],
     day(3),
   );
-  assert.equal(r.status, 1);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(statuses.at(-1)?.state, 'failure');
   assert.match(summary, /approv/i);
   assert.match(summary, /protected/i);
   assert.equal(

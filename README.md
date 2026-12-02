@@ -50,7 +50,7 @@ Git hooks and CI apply to every agent. Claude hooks are an accelerator.
 
 ## Pull requests
 
-Agents ship every change as a PR from a GitHub App bot (`ship` workflow). One fresh-context subagent reviews it, checks each finding before it counts, and rechecks the fixes once (`review` workflow). The required `pr-policy` check reads `.agentkit/pr.json` to set the risk tier. Low risk (no high-risk paths, small diff, no open findings) auto-merges by squash when checks pass. High risk waits for your approval. It also checks the Conventional Commits title, the template sections, the review record and before/after images when UI files change.
+Agents ship every change as a PR from a GitHub App bot (`ship` workflow). One fresh-context subagent reviews it, checks each finding before it counts, and rechecks the fixes once (`review` workflow). The required `pr-policy` check reads `.agentkit/pr.json` to set the risk tier. Its verdict is a commit status named `pr-policy` on the PR head, replaced on each run, so an approval's re-run overwrites an earlier failure. Low risk (no high-risk paths, small diff, no open findings) auto-merges by squash when checks pass. High risk waits for your approval. It also checks the Conventional Commits title, the template sections, the review record and before/after images when UI files change.
 
 Setup, once per repository:
 

@@ -452,11 +452,14 @@ test('pr assets uploads to the pr-assets branch and prints inline image links', 
 
 // ---- pr-policy CI entry ----
 
+const HEAD_SHA = 'a'.repeat(40);
+
 async function runPolicy(pr: Json, files: Json[], reviews: Json[]) {
   const gh = await fakeGitHub((q) => {
     if (q.path === `/repos/${OWNER_REPO}/pulls/5`) return { body: pr };
     if (q.path === `/repos/${OWNER_REPO}/pulls/5/files`) return { body: files };
     if (q.path === `/repos/${OWNER_REPO}/pulls/5/reviews`) return { body: reviews };
+    if (q.method === 'POST' && q.path === `/repos/${OWNER_REPO}/statuses/${HEAD_SHA}`) return { status: 201, body: {} };
     return undefined;
   });
   const dir = await repoWithBranch({});
@@ -471,27 +474,37 @@ async function runPolicy(pr: Json, files: Json[], reviews: Json[]) {
     env: { AGENTKIT_GITHUB_API: gh.api, GITHUB_TOKEN: 'ci-token', GITHUB_EVENT_PATH: event, GITHUB_STEP_SUMMARY: summary },
   });
   await gh.close();
-  return { r, summary: await readFile(summary, 'utf8').catch(() => ''), gh };
+  const statuses = gh.requests.filter((q) => q.method === 'POST' && q.path.includes('/statuses/')).map((q) => q.body as Json);
+  return { r, summary: await readFile(summary, 'utf8').catch(() => ''), gh, statuses };
 }
 
 test('pr-policy reads the live PR from the API and fails a bad PR with a job summary', async () => {
-  const { r, summary, gh } = await runPolicy(
-    { number: 5, title: 'Changed stuff', body: '## Summary\n\nx\n', labels: [], user: { login: BOT } },
+  const { r, summary, gh, statuses } = await runPolicy(
+    { number: 5, title: 'Changed stuff', body: '## Summary\n\nx\n', labels: [], user: { login: BOT }, head: { sha: HEAD_SHA } },
     [{ filename: '.github/workflows/ci.yml', additions: 2, deletions: 0 }],
     [],
   );
-  assert.equal(r.status, 1);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(statuses.at(-1)?.state, 'failure');
   assert.ok(gh.requests.every((q) => q.auth === 'Bearer ci-token' || q.auth === 'token ci-token'));
   for (const re of [/title/i, /approv/i, /review record/i, /high/i]) assert.match(summary, re);
 });
 
 test('pr-policy passes a good low-risk PR', async () => {
-  const { r, summary } = await runPolicy(
-    { number: 5, title: 'feat(app): change things', body: BODY, labels: [{ name: 'risk:low' }], user: { login: BOT } },
+  const { r, summary, statuses } = await runPolicy(
+    {
+      number: 5,
+      title: 'feat(app): change things',
+      body: BODY,
+      labels: [{ name: 'risk:low' }],
+      user: { login: BOT },
+      head: { sha: HEAD_SHA },
+    },
     [{ filename: 'src/app.ts', additions: 3, deletions: 1 }],
     [],
   );
   assert.equal(r.status, 0, r.stderr + summary);
+  assert.equal(statuses.at(-1)?.state, 'success');
   assert.match(summary, /low/i);
 });
 
