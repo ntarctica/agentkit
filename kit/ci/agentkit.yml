@@ -83,11 +83,17 @@ jobs:
             verbs/audit
           fi
 
-  pr-policy:
+  # Not named pr-policy: a job with that name would create a check run that satisfies the required context by itself.
+  # The verdict is the commit status `pr-policy`, which each run replaces.
+  policy:
     if: github.event_name == 'pull_request' || github.event_name == 'pull_request_review'
     runs-on: ubuntu-latest
+    concurrency:
+      group: pr-policy-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     permissions:
       contents: read
+      statuses: write
       # write: enables auto-merge for high-risk PRs cleared by yolo mode.
       pull-requests: write
     steps:
