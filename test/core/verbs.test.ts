@@ -10,10 +10,13 @@ const verb = (name: string) => readFile(join(PKG_ROOT, 'verbs', name), 'utf8');
 const runs = (script: string) => script.split('\n').filter((l) => /node --test/.test(l));
 
 test('verbs/check runs every test directory except test/contract, with the unit timeout', async () => {
-  const lines = runs(await verb('check'));
+  const check = await verb('check');
+  const lines = runs(check);
   assert.equal(lines.length, 1, lines.join('\n'));
   assert.doesNotMatch(lines[0], /'test\/\*\*/, 'no catch-all glob that includes test/contract');
-  assert.match(lines[0], /\$unit_flags/);
+  assert.match(lines[0], /\$unit_flags \$units$/);
+  assert.match(check, /units=\$\(find test -name '\*\.test\.ts' -not -path 'test\/contract\/\*'/, 'every test dir except contract');
+  assert.match(check, /\[ -n "\$units" \] \|\| \{/, 'an empty list fails instead of falling back to default discovery');
   const node = await verb('_node');
   assert.match(node, /unit_flags="--test-timeout=20000 --test-force-exit"/);
   assert.match(node, /contract_flags="--test-timeout=60000 --test-force-exit"/);
