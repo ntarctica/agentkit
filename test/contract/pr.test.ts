@@ -193,7 +193,9 @@ Low: application code only.
 
 ## Brief and design
 
-Brief approved in session.
+Goal: open and update PRs from the CLI.
+Alternatives: call the GitHub UI by hand (not repeatable).
+Risks: none.
 
 ## Tests and gates
 

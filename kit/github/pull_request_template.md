@@ -8,7 +8,12 @@
 
 ## Brief and design
 
-<!-- Brief and approved design, or "trivial change". -->
+<!-- The approved design, compact. Design: components and data flow in a few lines. Alternatives: each with why it lost. Or "Trivial: <reason>" for a change that skipped the design steps. -->
+Goal:
+Design:
+Alternatives:
+Risks:
+<!-- or: Trivial: <reason> -->
 
 ## Tests and gates
 

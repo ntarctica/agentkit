@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { loadConfig, yoloUntil } from '../../src/github/index.ts';
 import { evaluate } from '../../src/github/policy.ts';
 
-const BODY = `## Summary\n\nx\n\n## Risk\n\nx\n\n## Brief and design\n\nx\n\n## Tests and gates\n\nx\n\n## Visuals\n\nn/a\n\n## Review\n\nx\n<!-- agentkit-review {"version":1,"base":"a","head":"b","findings":[]} -->\n`;
+const BODY = `## Summary\n\nx\n\n## Risk\n\nx\n\n## Brief and design\n\nGoal: x.\nAlternatives: y (z).\n\n## Tests and gates\n\nx\n\n## Visuals\n\nn/a\n\n## Review\n\nx\n<!-- agentkit-review {"version":1,"base":"a","head":"b","findings":[]} -->\n`;
 const until = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
 
 async function project(files: Record<string, string>): Promise<string> {
