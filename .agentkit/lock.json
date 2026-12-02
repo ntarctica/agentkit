@@ -53,18 +53,18 @@
     ".claude/skills/review/SKILL.md": "b1daf54561129add355e835f42f8e7d1dcff76bdbb77d8eca1bf53080ff3855d",
     ".claude/skills/ship/SKILL.md": "dd2604d4ecd2280682e977db424ed24a5b83644746b742cf4a1f64d2b9ee36c9",
     ".githooks/commit-msg": "08f66ff3c8cdf6300c7883270c7e97589b75a5259846de467c672173eaf6bd86",
-    ".githooks/pre-commit": "173e5a09e628480b9e10444ca1f8a702a206328c61821bf66cff971c9122b5fb",
-    ".githooks/pre-push": "0c9a39edff745c12b0193c3f4844c86589bb98861149038788c43064d3d81b16",
+    ".githooks/pre-commit": "6735c890cc91436da10a8292ea0a194daa20d50ab3bc99821c8919a2645ca6a2",
+    ".githooks/pre-push": "0f746f1f34d522f690b4e673f632cf676f47c53349302962b75ede9236af0c7b",
     ".github/CODEOWNERS": "d666df6d3e93d7226edfa2527c48ce9fe803a8bc8fba346e9e81419ab3aa0136",
     ".github/ISSUE_TEMPLATE/brief.md": "02c3281e845330afce5389120778a9ebaf6563df8e939fef6104bc1bd67dc729",
     ".github/pull_request_template.md": "37d446b92cf08af698baf54b16e296ac1ca1ef612fa596c0ef31eaf5a4343243",
-    ".github/workflows/agentkit.yml": "45e2220b8e74a0283a392096f29bed15746b72be00f95d977411f2630b1e1887",
+    ".github/workflows/agentkit.yml": "4eed41fbb843519df3f7344f7ac811ab7acf7c38bb9011643ef8d10e202be2e9",
     ".vale.ini": "b546da9ecd32124697dbfa674b843d1dd4d691d0de5af0438ca0dbaaf6bd11f6",
     "AGENTS.md": "0a69f52123498fb856ce5e5621f7e9eea970f5e6813b4ad74950284d6b9947ea",
     "CLAUDE.md": "1fec5c17553c7bd94a25a507a99781d03b5d24753fffd7d8d56efb532db1e4bc"
   },
   "kit": {
-    "sha": "c6129baa1b11f5b8d21a8770efc45b0d7627755f",
+    "sha": "29e1e42e334b5431962e71b20d98d4d6555bfbe5",
     "version": "0.1.0"
   }
 }
