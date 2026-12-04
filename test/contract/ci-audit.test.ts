@@ -8,6 +8,7 @@ test('verbs/audit runs in its own audit job, not in gate', async () => {
   const dir = await tmpProject();
   await core.init(dir);
   const ci = await read(dir, '.github/workflows/agentkit.yml');
+  assert.doesNotMatch(job(ci, 'checks'), /verbs\/audit/);
   assert.doesNotMatch(job(ci, 'gate'), /verbs\/audit/);
   const audit = job(ci, 'audit');
   assert.doesNotMatch(audit, /\n {4}(if|needs):/, 'no if or needs: a skipped run would count as passing, and needs serializes it');

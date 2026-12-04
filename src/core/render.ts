@@ -95,7 +95,11 @@ export async function readContractShards(dir: string): Promise<number> {
   } catch {
     throw new Error(`${CONFIG_PATH}: invalid JSON`);
   }
-  const n = cfg.ci?.contractShards;
+  if (cfg.ci === undefined) return 1;
+  if (!cfg.ci || typeof cfg.ci !== 'object' || Array.isArray(cfg.ci)) throw new Error(`${CONFIG_PATH}: "ci" must be an object`);
+  const unknown = Object.keys(cfg.ci).filter((k) => k !== 'contractShards');
+  if (unknown.length) throw new Error(`${CONFIG_PATH}: unknown key "ci.${unknown[0]}"; expected ci.contractShards`);
+  const n = cfg.ci.contractShards;
   if (n === undefined) return 1;
   if (!Number.isInteger(n) || (n as number) < 1 || (n as number) > MAX_CONTRACT_SHARDS) {
     throw new Error(`${CONFIG_PATH}: "ci.contractShards" must be an integer from 1 to ${MAX_CONTRACT_SHARDS}`);

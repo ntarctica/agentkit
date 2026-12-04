@@ -59,9 +59,9 @@
     ".github/CODEOWNERS": "0218eb370e0b11002c9cde46d3e929086c4f91b8bffb7f1adfa82ddfd874cf14",
     ".github/ISSUE_TEMPLATE/brief.md": "02c3281e845330afce5389120778a9ebaf6563df8e939fef6104bc1bd67dc729",
     ".github/pull_request_template.md": "11930866e27ee7ed9ad5eae0fe3730cc86aa0f7f921f37d8fb37a25133b0c7c1",
-    ".github/workflows/agentkit.yml": "5878ff8cd721c0f8a00afa41829f23683e59ae592617ea12d35608be438b3aee",
+    ".github/workflows/agentkit.yml": "201c7c38a375f1d830283141a6d9c63250efbfdb739bdf3a3b78fbb5f064ec5b",
     ".vale.ini": "b546da9ecd32124697dbfa674b843d1dd4d691d0de5af0438ca0dbaaf6bd11f6",
-    "AGENTS.md": "ff0baaeb9c594ed7d54a9b7a9afa7619d2d64762f608569bb30827995a097b77",
+    "AGENTS.md": "b69971468fc4f565ebf86a8e8d15908384157f147c9b9671530a4c47654500f8",
     "CLAUDE.md": "1fec5c17553c7bd94a25a507a99781d03b5d24753fffd7d8d56efb532db1e4bc"
   },
   "kit": {

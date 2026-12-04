@@ -1,10 +1,11 @@
-// verbs/contract runs outside gate, in N parallel shard jobs from .agentkit/config.json, behind one fixed-name
-// required check `contract`.
+// verbs/contract runs beside the other checks, in N parallel shard jobs from .agentkit/config.json. The required
+// check keeps its name, `gate`: a summary job over `checks` and every shard, so rulesets need no change.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import * as core from '../../src/core/index.ts';
+import { desiredRuleset } from '../../src/github/index.ts';
 import { ciJob, read, tmpProject } from '../core/helpers.ts';
 
 async function rendered(config?: unknown): Promise<string> {
@@ -17,11 +18,12 @@ async function rendered(config?: unknown): Promise<string> {
   return read(dir, '.github/workflows/agentkit.yml');
 }
 
-test('verbs/contract runs in a contract-shard job with the gate setup, not in gate', async () => {
+test('verbs/contract runs in a contract-shard job with the checks setup, not in checks', async () => {
   const ci = await rendered();
-  assert.doesNotMatch(ciJob(ci, 'gate'), /verbs\/contract/);
+  assert.doesNotMatch(ciJob(ci, 'checks'), /verbs\/contract/);
+  assert.match(ciJob(ci, 'checks'), /name: verbs\/check\n/);
   const shard = ciJob(ci, 'contract-shard');
-  assert.doesNotMatch(shard, /\n {4}(if|needs):/, 'shards start with gate, not after it, and are never skipped');
+  assert.doesNotMatch(shard, /\n {4}(if|needs):/, 'shards start with checks, not after it, and are never skipped');
   assert.match(shard, /fail-fast: false/, 'every shard reports');
   const order = ['actions/checkout@', 'jdx/mise-action@', 'Swatinem/rust-cache@', 'name: verbs/contract'].map((s) => shard.indexOf(s));
   assert.ok(
@@ -47,17 +49,31 @@ test('ci.contractShards N renders N shards, each with CONTRACT_SHARD=k/N', async
   assert.match(shard, /if \[ 3 -gt 1 \]; then export CONTRACT_SHARD="\$\{\{ matrix\.shard \}\}\/3"; fi\n\s+verbs\/contract/);
 });
 
-test('the contract job is the fixed-name summary: always runs, needs every shard, fails unless all succeeded', async () => {
-  const job = ciJob(await rendered({ ci: { contractShards: 2 } }), 'contract');
+test('gate is the summary: always runs, needs checks and every shard, fails unless both succeeded', async () => {
+  const job = ciJob(await rendered({ ci: { contractShards: 2 } }), 'gate');
   assert.match(job, /\n {4}if: always\(\)\n/, 'a skipped required check would count as passing');
-  assert.match(job, /\n {4}needs: contract-shard\n/);
-  assert.doesNotMatch(job, /\n {4}(name|strategy):/, 'check name stays `contract`');
-  assert.match(job, /if \[ "\$\{\{ needs\.contract-shard\.result \}\}" != success \]; then[\s\S]*exit 1/);
+  assert.match(job, /\n {4}needs: \[checks, contract-shard\]\n/);
+  assert.doesNotMatch(job, /\n {4}(name|strategy):/, 'check name stays `gate`');
+  assert.match(job, /"\$\{\{ needs\.checks\.result \}\}" != success/);
+  assert.match(job, /"\$\{\{ needs\.contract-shard\.result \}\}" != success[\s\S]*exit 1/);
 });
 
-test('ci.contractShards must be an integer from 1 to 16', async () => {
+test('the required checks are unchanged: gate, audit, pr-policy', () => {
+  const rule = desiredRuleset({ risk: { high: [], maxLowLines: 400, maxLowFiles: 25 }, ui: [] } as Parameters<
+    typeof desiredRuleset
+  >[0]).rules.find((r) => r.type === 'required_status_checks') as {
+    parameters: { required_status_checks: Array<{ context: string }> };
+  };
+  assert.deepEqual(rule.parameters.required_status_checks.map((c) => c.context).sort(), ['audit', 'gate', 'pr-policy']);
+});
+
+test('ci config is validated: contractShards an integer from 1 to 16, no other keys', async () => {
   for (const n of [0, 17, 1.5, '2', null]) {
     await assert.rejects(rendered({ ci: { contractShards: n } }), /ci\.contractShards/, `rejects ${JSON.stringify(n)}`);
   }
+  for (const ci of [4, 'x', null, [2]]) {
+    await assert.rejects(rendered({ ci }), /"ci" must be an object/, `rejects ci ${JSON.stringify(ci)}`);
+  }
+  await assert.rejects(rendered({ ci: { contractShard: 2 } }), /unknown key "ci\.contractShard"/);
   assert.match(ciJob(await rendered({ ci: { contractShards: 16 } }), 'contract-shard'), /shard: \[1, 2, .*, 16\]/);
 });

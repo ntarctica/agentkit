@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 jobs:
-  gate:
+  checks:
     # Runs on every PR event. A skipped run would count as passing and could replace a failed one on the same commit.
     runs-on: ubuntu-latest
     steps:
@@ -68,7 +68,7 @@ jobs:
 
   contract-shard:
     # verbs/contract in parallel shards, from "ci": {"contractShards": N} in .agentkit/config.json (default 1).
-    # A matrix names its checks per shard, so the fixed-name `contract` job below is the required check.
+    # Starts with `checks`, not after it. A matrix names its checks per shard; the `gate` job below is the required one.
     name: contract shard ${{ matrix.shard }}/1
     runs-on: ubuntu-latest
     strategy:
@@ -78,7 +78,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2
-      # Same cache as gate: see the note there.
+      # Same cache as `checks`: see the note there.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: hashFiles('Cargo.lock') != ''
         continue-on-error: true
@@ -92,17 +92,18 @@ jobs:
             verbs/contract
           fi
 
-  contract:
-    # Required check. `always()`: without it a failed shard skips this job, and a skipped required check counts as
-    # passing. Passes only when every shard succeeded.
+  gate:
+    # The required check, under the name rulesets already require: passes only when `checks` and every contract
+    # shard succeeded. `always()`: without it a failed need skips this job, and a skipped required check counts
+    # as passing.
     if: always()
-    needs: contract-shard
+    needs: [checks, contract-shard]
     runs-on: ubuntu-latest
     steps:
-      - name: all shards passed
+      - name: checks and contract shards passed
         run: |
-          if [ "${{ needs.contract-shard.result }}" != success ]; then
-            echo "::error::contract shards: ${{ needs.contract-shard.result }}"
+          if [ "${{ needs.checks.result }}" != success ] || [ "${{ needs.contract-shard.result }}" != success ]; then
+            echo "::error::checks: ${{ needs.checks.result }}, contract shards: ${{ needs.contract-shard.result }}"
             exit 1
           fi
 
