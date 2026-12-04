@@ -30,7 +30,7 @@ jobs:
           if [ -f bin/agentkit.js ] && grep -q '"name": "agentkit"' package.json 2>/dev/null; then
             node bin/agentkit.js verify
           else
-            mise x node@lts -- npx -y github:ntarctica/agentkit#0528eb655c67b2b7b7f5ba3a63ce504b2f1ecd55 verify
+            mise x node@lts -- npx -y github:ntarctica/agentkit#6096a6605e897926e8c8be76efec7b82ddedb4d0 verify
           fi
       - name: dependency policy
         run: |
@@ -58,13 +58,6 @@ jobs:
           else
             verbs/check
           fi
-      - name: verbs/contract
-        run: |
-          if grep -q 'agentkit: unimplemented' verbs/contract; then
-            echo "::warning::verbs/contract is a stub; skipped"
-          else
-            verbs/contract
-          fi
       - name: prose
         run: |
           files=""
@@ -72,6 +65,46 @@ jobs:
             [ -f "$f" ] && files="$files $f"
           done
           mise x vale@latest -- vale $files
+
+  contract-shard:
+    # verbs/contract in parallel shards, from "ci": {"contractShards": N} in .agentkit/config.json (default 1).
+    # A matrix names its checks per shard, so the fixed-name `contract` job below is the required check.
+    name: contract shard ${{ matrix.shard }}/1
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      # Same cache as gate: see the note there.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: hashFiles('Cargo.lock') != ''
+        continue-on-error: true
+      - name: verbs/contract
+        run: |
+          if grep -q 'agentkit: unimplemented' verbs/contract; then
+            echo "::warning::verbs/contract is a stub; skipped"
+          else
+            # Unset with one shard, so a verbs/contract that predates sharding runs as before.
+            if [ 1 -gt 1 ]; then export CONTRACT_SHARD="${{ matrix.shard }}/1"; fi
+            verbs/contract
+          fi
+
+  contract:
+    # Required check. `always()`: without it a failed shard skips this job, and a skipped required check counts as
+    # passing. Passes only when every shard succeeded.
+    if: always()
+    needs: contract-shard
+    runs-on: ubuntu-latest
+    steps:
+      - name: all shards passed
+        run: |
+          if [ "${{ needs.contract-shard.result }}" != success ]; then
+            echo "::error::contract shards: ${{ needs.contract-shard.result }}"
+            exit 1
+          fi
 
   audit:
     # Network-bound, so it runs beside gate instead of after it. Required like gate, and for the same reason
@@ -116,5 +149,5 @@ jobs:
           if [ -f bin/agentkit.js ] && grep -q '"name": "agentkit"' package.json 2>/dev/null; then
             node bin/agentkit.js pr-policy
           else
-            mise x node@lts -- npx -y github:ntarctica/agentkit#0528eb655c67b2b7b7f5ba3a63ce504b2f1ecd55 pr-policy
+            mise x node@lts -- npx -y github:ntarctica/agentkit#6096a6605e897926e8c8be76efec7b82ddedb4d0 pr-policy
           fi

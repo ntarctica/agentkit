@@ -83,6 +83,26 @@ export async function readTools(dir: string): Promise<Tool[]> {
   return TOOLS.filter((t) => (cfg.tools as unknown[]).includes(t));
 }
 
+export const MAX_CONTRACT_SHARDS = 16;
+
+// "ci": {"contractShards": N} splits verbs/contract into N parallel CI jobs. Missing means 1.
+export async function readContractShards(dir: string): Promise<number> {
+  const raw = await readOptional(join(dir, CONFIG_PATH));
+  if (raw === null) return 1;
+  let cfg: { ci?: { contractShards?: unknown } };
+  try {
+    cfg = JSON.parse(raw);
+  } catch {
+    throw new Error(`${CONFIG_PATH}: invalid JSON`);
+  }
+  const n = cfg.ci?.contractShards;
+  if (n === undefined) return 1;
+  if (!Number.isInteger(n) || (n as number) < 1 || (n as number) > MAX_CONTRACT_SHARDS) {
+    throw new Error(`${CONFIG_PATH}: "ci.contractShards" must be an integer from 1 to ${MAX_CONTRACT_SHARDS}`);
+  }
+  return n as number;
+}
+
 async function listFiles(dir: string, ext: string): Promise<string[]> {
   const entries = await readdir(dir, { withFileTypes: true });
   return entries
@@ -162,12 +182,15 @@ export async function render(dir: string, kitDir: string = KIT_DIR, opts: { sha?
   const found = await kitInfo(kitDir);
   const info = opts.sha ? { ...found, sha: opts.sha } : found;
   const tools = await readTools(dir);
+  const shards = await readContractShards(dir);
   const vars: Record<string, string> = {
     'kit.version': info.version,
     'kit.sha': info.sha,
     'kit.sha7': info.sha.slice(0, 7),
     // Unpinned when the kit commit is unknown; `#unknown` would not resolve.
     'kit.ref': info.sha === 'unknown' ? '' : `#${info.sha}`,
+    'ci.contract.shards': String(shards),
+    'ci.contract.matrix': `[${Array.from({ length: shards }, (_, i) => i + 1).join(', ')}]`,
     project: ((await readOptional(join(dir, PROJECT_PATH))) ?? '').trim(),
   };
 

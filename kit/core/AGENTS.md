@@ -11,7 +11,7 @@ Run only these. Do not call stack tools (npm, cargo, pytest, go) directly unless
 | `verbs/fmt` | Format in place. `--check`: exit 1 if unformatted. |
 | `verbs/check` | Fast gate: format check, lint, typecheck, unit tests. Target <60s. |
 | `verbs/test` | Full test suite. |
-| `verbs/contract` | Boundary suite: API contracts, golden fixtures, differential tests. Implementation-independent. |
+| `verbs/contract` | Boundary suite: API contracts, golden fixtures, differential tests. Implementation-independent. With `CONTRACT_SHARD=k/n`, run only shard k of n. |
 | `verbs/audit` | Dependency allowlist, known vulnerabilities, release age. Needs network. |
 | `verbs/build` | Production build. |
 | `verbs/run` | Run locally. |

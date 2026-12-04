@@ -11,7 +11,7 @@ Run only these. Do not call stack tools (npm, cargo, pytest, go) directly unless
 | `verbs/fmt` | Format in place. `--check`: exit 1 if unformatted. |
 | `verbs/check` | Fast gate: format check, lint, typecheck, unit tests. Target <60s. |
 | `verbs/test` | Full test suite. |
-| `verbs/contract` | Boundary suite: API contracts, golden fixtures, differential tests. Implementation-independent. |
+| `verbs/contract` | Boundary suite: API contracts, golden fixtures, differential tests. Implementation-independent. With `CONTRACT_SHARD=k/n`, run only shard k of n. |
 | `verbs/audit` | Dependency allowlist, known vulnerabilities, release age. Needs network. |
 | `verbs/build` | Production build. |
 | `verbs/run` | Run locally. |
@@ -116,3 +116,4 @@ agentkit: CLI that syncs agent harness files into projects, runs evals, writes a
 - Each project's system map is project-owned `.agentkit/architecture.json` (parts, links, flows). The architecture step writes `architecture.proposed.json` (uncommitted) and commits the map on approval; the map's git history is the timeline. Drift warns, never blocks.
 - Each project's tour is one generated HTML page (`agentkit tour`): stories first, grounded in code evidence and the project's records (hard problems, merged PRs and their review records); layout computed with elkjs at generation; no server.
 - Agents ship through PRs as a GitHub App bot. The required `pr-policy` check computes the risk tier from `.agentkit/pr.json` rules (agent may raise, never lower); low risk auto-merges by squash, high risk needs a human approval. Every PR carries a verified review record with one recheck of fixes.
+- CI runs `gate`, `audit` and the `contract` shards in parallel. A matrix names checks per shard, so the required check is the fixed-name `contract` summary job (`if: always()`, fails unless every shard succeeded). Shard count is project config (`ci.contractShards`), passed to `verbs/contract` as `CONTRACT_SHARD=k/n`.
