@@ -1,154 +1,37 @@
 # Managed by agentkit. Do not edit.
 name: agentkit
 
+# Pull requests run only the cheap checks. verbs/contract and verbs/audit run in the pre-push hook on every push,
+# and on demand in agentkit-full.yml.
+# This workflow runs only when the PR head changes. Events that change only the description, labels or reviews do
+# not start it, so they create no check runs: the `gate` result for the head commit stands. A job skipped by an
+# `if` would instead report a skipped check, which counts as passing and replaces a failure.
+# The policy job runs on every PR event and review, from agentkit-policy.yml.
 on:
-  push:
-    branches: [main]
   pull_request:
-    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
-  pull_request_review:
-    types: [submitted, dismissed]
+    types: [opened, synchronize, reopened]
+
+# A new push cancels the older run for the same PR. `gate` still reports for the cancelled run (always()), as a
+# failure on the superseded commit, never as skipped.
+concurrency:
+  group: agentkit-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  checks:
-    # Runs on every PR event. A skipped run would count as passing and could replace a failed one on the same commit.
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v2
-      # Rust: cold compiles dominate verbs/check. Pinned to a commit (v2.9.3): third-party code in CI.
-      # A cache failure (for example no Rust toolchain on PATH) must not fail the gate.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: hashFiles('Cargo.lock') != ''
-        continue-on-error: true
-      - name: verify managed files
-        run: |
-          # agentkit checks itself with its own checkout; other projects use the pinned release.
-          if [ -f bin/agentkit.js ] && grep -q '"name": "agentkit"' package.json 2>/dev/null; then
-            node bin/agentkit.js verify
-          else
-            mise x node@lts -- npx -y github:ntarctica/agentkit{{kit.ref}} verify
-          fi
-      - name: dependency policy
-        run: |
-          if [ -f package.json ] || [ -f Cargo.toml ]; then
-            mise x node@lts -- node .agentkit/bin/deps.ts check
-          fi
-      - name: code shape
-        run: |
-          if [ -f .agentkit/bin/shape.ts ]; then
-            mise x node@lts -- node .agentkit/bin/shape.ts check
-          fi
-      - name: cargo lockfile
-        run: |
-          if [ -f Cargo.toml ]; then
-            if command -v cargo >/dev/null 2>&1; then
-              cargo metadata --locked --format-version 1 >/dev/null
-            else
-              mise x rust@stable -- cargo metadata --locked --format-version 1 >/dev/null
-            fi
-          fi
-      - name: verbs/check
-        run: |
-          if grep -q 'agentkit: unimplemented' verbs/check; then
-            echo "::warning::verbs/check is a stub; skipped"
-          else
-            verbs/check
-          fi
-      - name: prose
-        run: |
-          files=""
-          for f in AGENTS.md .agentkit/project.md README.md; do
-            [ -f "$f" ] && files="$files $f"
-          done
-          mise x vale@latest -- vale $files
-
-  contract-shard:
-    # verbs/contract in parallel shards, from "ci": {"contractShards": N} in .agentkit/config.json (default 1).
-    # Starts with `checks`, not after it. A matrix names its checks per shard; the `gate` job below is the required one.
-    name: contract shard ${{ matrix.shard }}/{{ci.contract.shards}}
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: {{ci.contract.matrix}}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v2
-      # Same cache as `checks`: see the note there.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: hashFiles('Cargo.lock') != ''
-        continue-on-error: true
-      - name: verbs/contract
-        run: |
-          if grep -q 'agentkit: unimplemented' verbs/contract; then
-            echo "::warning::verbs/contract is a stub; skipped"
-          else
-            # Unset with one shard, so a verbs/contract that predates sharding runs as before.
-            if [ {{ci.contract.shards}} -gt 1 ]; then export CONTRACT_SHARD="${{ matrix.shard }}/{{ci.contract.shards}}"; fi
-            verbs/contract
-          fi
-
+{{ci.jobs.checks}}
   gate:
-    # The required check, under the name rulesets already require: passes only when `checks` and every contract
-    # shard succeeded. `always()`: without it a failed need skips this job, and a skipped required check counts
-    # as passing.
+    # The required check. `always()`: without it a failed `checks` skips this job, and a skipped required check
+    # counts as passing.
     if: always()
-    needs: [checks, contract-shard]
+    needs: checks
     runs-on: ubuntu-latest
     steps:
-      - name: checks and contract shards passed
+      - name: checks passed
         run: |
-          if [ "${{ needs.checks.result }}" != success ] || [ "${{ needs.contract-shard.result }}" != success ]; then
-            echo "::error::checks: ${{ needs.checks.result }}, contract shards: ${{ needs.contract-shard.result }}"
+          if [ "${{ needs.checks.result }}" != success ]; then
+            echo "::error::checks: ${{ needs.checks.result }}"
             exit 1
-          fi
-
-  audit:
-    # Network-bound, so it runs beside gate instead of after it. Required like gate, and for the same reason
-    # it has no `if`: a skipped run would count as passing and could replace a failed one on the same commit.
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v2
-      - name: verbs/audit
-        run: |
-          if [ ! -f verbs/audit ] || grep -q 'agentkit: unimplemented' verbs/audit; then
-            echo "::warning::verbs/audit is a stub or missing; skipped"
-          else
-            verbs/audit
-          fi
-
-  # Not named pr-policy: a job with that name would create a check run that satisfies the required context by itself.
-  # The verdict is the commit status `pr-policy`, which each run replaces.
-  policy:
-    if: github.event_name == 'pull_request' || github.event_name == 'pull_request_review'
-    runs-on: ubuntu-latest
-    concurrency:
-      group: pr-policy-${{ github.event.pull_request.number }}
-      cancel-in-progress: true
-    permissions:
-      contents: read
-      statuses: write
-      # write: enables auto-merge for high-risk PRs cleared by yolo mode.
-      pull-requests: write
-    steps:
-      # The base branch, not the PR: the PR must not supply the rules (.agentkit/pr.json) or the code that judge it.
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.base.sha }}
-      - uses: jdx/mise-action@v2
-      - name: pr-policy
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          # Set by `agentkit yolo`; a repository variable, so a PR cannot change it.
-          AGENTKIT_YOLO_UNTIL: ${{ vars.AGENTKIT_YOLO_UNTIL }}
-        run: |
-          if [ -f bin/agentkit.js ] && grep -q '"name": "agentkit"' package.json 2>/dev/null; then
-            node bin/agentkit.js pr-policy
-          else
-            mise x node@lts -- npx -y github:ntarctica/agentkit{{kit.ref}} pr-policy
           fi

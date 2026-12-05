@@ -159,7 +159,7 @@ test('init renders deps.ts, the PreToolUse hook, deny rules, CI steps and AGENTS
 
   const ci = await read(dir, '.github/workflows/agentkit.yml');
   assert.match(ci, /node \.agentkit\/bin\/deps\.ts check/);
-  assert.match(ci, /verbs\/audit/);
+  assert.match(await read(dir, '.github/workflows/agentkit-full.yml'), /verbs\/audit/);
 
   const agents = await read(dir, 'AGENTS.md');
   assert.match(agents, /^\| `verbs\/audit` \|/m);

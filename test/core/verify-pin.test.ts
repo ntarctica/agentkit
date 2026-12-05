@@ -10,12 +10,14 @@ test('a CI pin matching the locked kit commit is not drift', async () => {
   const dir = await tmpProject();
   await init(dir);
   const lockPath = join(dir, '.agentkit/lock.json');
-  const ciPath = join(dir, '.github/workflows/agentkit.yml');
   const lock = JSON.parse(await readFile(lockPath, 'utf8'));
   const locked = '1'.repeat(40);
-  const ci = (await readFile(ciPath, 'utf8')).replaceAll(`agentkit#${lock.kit.sha}`, `agentkit#${locked}`);
-  assert.match(ci, new RegExp(`agentkit#${locked}`));
-  await writeFile(ciPath, ci);
+  for (const wf of ['agentkit.yml', 'agentkit-policy.yml', 'agentkit-full.yml']) {
+    const ciPath = join(dir, '.github/workflows', wf);
+    const ci = (await readFile(ciPath, 'utf8')).replaceAll(`agentkit#${lock.kit.sha}`, `agentkit#${locked}`);
+    assert.match(ci, new RegExp(`agentkit#${locked}`), wf);
+    await writeFile(ciPath, ci);
+  }
   lock.kit.sha = locked;
   await writeFile(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
   assert.deepEqual(await verify(dir), []);

@@ -169,7 +169,7 @@ test('with a read-only token (fork PR) the job exit code carries the verdict', a
 test('the workflow job is not named pr-policy, may write statuses, and runs once per PR at a time', async () => {
   const dir = await tmpProject();
   await core.init(dir);
-  const ci = await read(dir, '.github/workflows/agentkit.yml');
+  const ci = await read(dir, '.github/workflows/agentkit-policy.yml');
   assert.doesNotMatch(ci, /^ {2}pr-policy:/m, 'a job named pr-policy would add a check run that shadows the status');
   const job = ci.slice(ci.search(/^ {2}policy:/m));
   assert.ok(ci.search(/^ {2}policy:/m) > 0, 'job renamed to policy');

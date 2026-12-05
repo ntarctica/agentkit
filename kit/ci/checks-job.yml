@@ -1,0 +1,53 @@
+# Fragment: the `checks` job, shared by agentkit.yml and agentkit-full.yml. Not a workflow.
+  checks:
+    # No `if`: in the PR workflow a skipped job would report a skipped check, which counts as passing.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      # Rust: cold compiles dominate verbs/check. Pinned to a commit (v2.9.3): third-party code in CI.
+      # A cache failure (for example no Rust toolchain on PATH) must not fail the gate.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: hashFiles('Cargo.lock') != ''
+        continue-on-error: true
+      - name: verify managed files
+        run: |
+          # agentkit checks itself with its own checkout; other projects use the pinned release.
+          if [ -f bin/agentkit.js ] && grep -q '"name": "agentkit"' package.json 2>/dev/null; then
+            node bin/agentkit.js verify
+          else
+            mise x node@lts -- npx -y github:ntarctica/agentkit{{kit.ref}} verify
+          fi
+      - name: dependency policy
+        run: |
+          if [ -f package.json ] || [ -f Cargo.toml ]; then
+            mise x node@lts -- node .agentkit/bin/deps.ts check
+          fi
+      - name: code shape
+        run: |
+          if [ -f .agentkit/bin/shape.ts ]; then
+            mise x node@lts -- node .agentkit/bin/shape.ts check
+          fi
+      - name: cargo lockfile
+        run: |
+          if [ -f Cargo.toml ]; then
+            if command -v cargo >/dev/null 2>&1; then
+              cargo metadata --locked --format-version 1 >/dev/null
+            else
+              mise x rust@stable -- cargo metadata --locked --format-version 1 >/dev/null
+            fi
+          fi
+      - name: verbs/check
+        run: |
+          if grep -q 'agentkit: unimplemented' verbs/check; then
+            echo "::warning::verbs/check is a stub; skipped"
+          else
+            verbs/check
+          fi
+      - name: prose
+        run: |
+          files=""
+          for f in AGENTS.md .agentkit/project.md README.md; do
+            [ -f "$f" ] && files="$files $f"
+          done
+          mise x vale@latest -- vale $files

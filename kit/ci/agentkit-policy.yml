@@ -1,0 +1,43 @@
+# Managed by agentkit. Do not edit.
+name: agentkit policy
+
+# Every PR event and review: pr-policy reads the title, description, labels, review record and approvals.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions:
+  contents: read
+
+jobs:
+  # Not named pr-policy: a job with that name would create a check run that satisfies the required context by itself.
+  # The verdict is the commit status `pr-policy`, which each run replaces.
+  policy:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pr-policy-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      statuses: write
+      # write: enables auto-merge for high-risk PRs cleared by yolo mode.
+      pull-requests: write
+    steps:
+      # The base branch, not the PR: the PR must not supply the rules (.agentkit/pr.json) or the code that judge it.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+      - uses: jdx/mise-action@v2
+      - name: pr-policy
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          # Set by `agentkit yolo`; a repository variable, so a PR cannot change it.
+          AGENTKIT_YOLO_UNTIL: ${{ vars.AGENTKIT_YOLO_UNTIL }}
+        run: |
+          if [ -f bin/agentkit.js ] && grep -q '"name": "agentkit"' package.json 2>/dev/null; then
+            node bin/agentkit.js pr-policy
+          else
+            mise x node@lts -- npx -y github:ntarctica/agentkit{{kit.ref}} pr-policy
+          fi

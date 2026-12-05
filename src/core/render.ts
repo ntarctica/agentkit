@@ -234,7 +234,12 @@ export async function render(dir: string, kitDir: string = KIT_DIR, opts: { sha?
   put('.githooks/commit-msg', await kit('hooks/commit-msg'), 0o755);
   put('.githooks/pre-push', await kit('hooks/pre-push'), 0o755);
 
-  put('.github/workflows/agentkit.yml', substitute(await kit('ci/agentkit.yml'), vars));
+  // The checks job is one fragment in two workflows; its own variables are substituted before it is inserted.
+  const checksJob = substitute(await kit('ci/checks-job.yml'), vars).replace(/^#.*\n/, '');
+  const ciVars = { ...vars, 'ci.jobs.checks': checksJob };
+  put('.github/workflows/agentkit.yml', substitute(await kit('ci/agentkit.yml'), ciVars));
+  put('.github/workflows/agentkit-full.yml', substitute(await kit('ci/agentkit-full.yml'), ciVars));
+  put('.github/workflows/agentkit-policy.yml', substitute(await kit('ci/agentkit-policy.yml'), vars));
   put('.github/ISSUE_TEMPLATE/brief.md', await kit('github/ISSUE_TEMPLATE/brief.md'));
   put('.github/pull_request_template.md', await kit('github/pull_request_template.md'));
   const owners = await codeOwners(dir);

@@ -591,7 +591,7 @@ test('github setup applies the ruleset, merge settings, labels and pr-assets bra
     const checks = rs.rules.find((r) => r.type === 'required_status_checks')?.parameters as {
       required_status_checks: Array<{ context: string }>;
     };
-    assert.deepEqual(checks.required_status_checks.map((c) => c.context).sort(), ['audit', 'gate', 'pr-policy']);
+    assert.deepEqual(checks.required_status_checks.map((c) => c.context).sort(), ['gate', 'pr-policy']);
     const prRule = rs.rules.find((r) => r.type === 'pull_request')?.parameters as Json;
     assert.deepEqual([prRule.required_approving_review_count, prRule.dismiss_stale_reviews_on_push], [0, true]);
     assert.deepEqual(
@@ -632,7 +632,7 @@ test('sync renders the PR template, workflows, pr-policy job, deny rules and the
     assert.ok(await exists(dir, `.claude/skills/${w}/SKILL.md`), w);
   }
   assert.match(await read(dir, '.agentkit/workflows/execute.md'), /ship/);
-  const ci = await read(dir, '.github/workflows/agentkit.yml');
+  const ci = await read(dir, '.github/workflows/agentkit-policy.yml');
   assert.match(ci, /pull_request_review/);
   assert.match(ci, /pr-policy/);
   assert.match(ci, /bin\/agentkit\.js/);

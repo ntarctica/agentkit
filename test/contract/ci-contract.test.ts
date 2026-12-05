@@ -1,5 +1,5 @@
-// verbs/contract runs beside the other checks, in N parallel shard jobs from .agentkit/config.json. The required
-// check keeps its name, `gate`: a summary job over `checks` and every shard, so rulesets need no change.
+// verbs/contract runs in N parallel shard jobs (from .agentkit/config.json) in the on-demand full workflow. Pull
+// requests run only `checks`; the required `gate` summarises it.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -15,10 +15,17 @@ async function rendered(config?: unknown): Promise<string> {
     await writeFile(join(dir, '.agentkit/config.json'), JSON.stringify(config));
   }
   await core.init(dir);
+  return read(dir, '.github/workflows/agentkit-full.yml');
+}
+
+async function prWorkflow(): Promise<string> {
+  const dir = await tmpProject();
+  await core.init(dir);
   return read(dir, '.github/workflows/agentkit.yml');
 }
 
-test('verbs/contract runs in a contract-shard job with the checks setup, not in checks', async () => {
+test('verbs/contract runs in a contract-shard job with the checks setup, not in checks or on pull requests', async () => {
+  assert.doesNotMatch(await prWorkflow(), /name: verbs\/contract|^ {2}contract-shard:/m);
   const ci = await rendered();
   assert.doesNotMatch(ciJob(ci, 'checks'), /verbs\/contract/);
   assert.match(ciJob(ci, 'checks'), /name: verbs\/check\n/);
@@ -49,22 +56,29 @@ test('ci.contractShards N renders N shards, each with CONTRACT_SHARD=k/N', async
   assert.match(shard, /if \[ 3 -gt 1 \]; then export CONTRACT_SHARD="\$\{\{ matrix\.shard \}\}\/3"; fi\n\s+verbs\/contract/);
 });
 
-test('gate is the summary: always runs, needs checks and every shard, fails unless both succeeded', async () => {
-  const job = ciJob(await rendered({ ci: { contractShards: 2 } }), 'gate');
+test('gate is the PR summary: always runs, needs checks, fails unless it succeeded', async () => {
+  const job = ciJob(await prWorkflow(), 'gate');
   assert.match(job, /\n {4}if: always\(\)\n/, 'a skipped required check would count as passing');
-  assert.match(job, /\n {4}needs: \[checks, contract-shard\]\n/);
+  assert.match(job, /\n {4}needs: checks\n/);
   assert.doesNotMatch(job, /\n {4}(name|strategy):/, 'check name stays `gate`');
-  assert.match(job, /"\$\{\{ needs\.checks\.result \}\}" != success/);
-  assert.match(job, /"\$\{\{ needs\.contract-shard\.result \}\}" != success[\s\S]*exit 1/);
+  assert.match(job, /"\$\{\{ needs\.checks\.result \}\}" != success[\s\S]*exit 1/);
 });
 
-test('the required checks are unchanged: gate, audit, pr-policy', () => {
+test('the full workflow summary fails unless checks, every shard and audit succeeded', async () => {
+  const job = ciJob(await rendered({ ci: { contractShards: 2 } }), 'full');
+  assert.match(job, /\n {4}if: always\(\)\n/);
+  assert.match(job, /\n {4}needs: \[checks, contract-shard, audit\]\n/);
+  for (const need of ['checks', 'contract-shard', 'audit'])
+    assert.match(job, new RegExp(`"\\$\\{\\{ needs\\.${need}\\.result \\}\\}" != success`), need);
+});
+
+test('the required checks are gate and pr-policy; audit no longer reports on pull requests', () => {
   const rule = desiredRuleset({ risk: { high: [], maxLowLines: 400, maxLowFiles: 25 }, ui: [] } as Parameters<
     typeof desiredRuleset
   >[0]).rules.find((r) => r.type === 'required_status_checks') as {
     parameters: { required_status_checks: Array<{ context: string }> };
   };
-  assert.deepEqual(rule.parameters.required_status_checks.map((c) => c.context).sort(), ['audit', 'gate', 'pr-policy']);
+  assert.deepEqual(rule.parameters.required_status_checks.map((c) => c.context).sort(), ['gate', 'pr-policy']);
 });
 
 test('ci config is validated: contractShards an integer from 1 to 16, no other keys', async () => {

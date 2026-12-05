@@ -25,6 +25,8 @@ test('init creates managed files, project-owned stubs and lock', async () => {
     '.agentkit/vale/Terse/Filler.yml',
     '.vale.ini',
     '.github/workflows/agentkit.yml',
+    '.github/workflows/agentkit-policy.yml',
+    '.github/workflows/agentkit-full.yml',
     '.github/ISSUE_TEMPLATE/brief.md',
     '.github/pull_request_template.md',
     '.agentkit/project.md',
