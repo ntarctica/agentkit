@@ -50,6 +50,10 @@ test('the full suite runs only on manual dispatch and cannot report a required c
   const { full, code } = await workflows();
   assert.equal(on(full), '  workflow_dispatch:\n');
   assert.deepEqual(jobs(full), ['checks', 'contract-shard', 'audit', 'full']);
-  assert.doesNotMatch(full, /\n {2}(gate|policy):\n|pr-policy/, 'no job named gate, no pr-policy status');
+  assert.doesNotMatch(
+    full,
+    /\n {2}(gate|policy):\n|\n {4}name: (gate|pr-policy)\b|pr-policy/,
+    'no job or check named gate, no pr-policy status',
+  );
   assert.equal(ciJob(full, 'checks'), ciJob(code, 'checks'), 'one checks job, shared');
 });

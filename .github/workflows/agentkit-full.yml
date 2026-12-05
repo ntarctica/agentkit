@@ -2,8 +2,9 @@
 name: agentkit full
 
 # The full suite on demand: Actions > agentkit full > Run workflow, or `gh workflow run agentkit-full.yml --ref <branch>`.
-# No other trigger, so it costs nothing until started. Its job names differ from the required `gate`; it cannot
-# satisfy or replace a required check.
+# No other trigger, so it costs nothing until started. It has no `gate` job and posts no policy status, so it
+# cannot satisfy or replace either required check. Its `audit` and `checks` check runs land on
+# the dispatched commit and are not required.
 on:
   workflow_dispatch:
 
