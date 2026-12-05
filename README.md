@@ -24,7 +24,7 @@ After `init`: implement `verbs/*`, fill in `.agentkit/project.md`, set toolchain
 
 | Owner | Files | Sync behavior |
 |---|---|---|
-| agentkit | `AGENTS.md`, `CLAUDE.md`, `.agentkit/workflows/`, `.agentkit/hooks/`, `.claude/`, `.agents/skills/`, `.githooks/`, `.github/workflows/agentkit.yml`, `.vale.ini` | Overwritten. Local edits are conflicts. Listed in `.agentkit/lock.json`. |
+| agentkit | `AGENTS.md`, `CLAUDE.md`, `.agentkit/workflows/`, `.agentkit/hooks/`, `.claude/`, `.agents/skills/`, `.githooks/`, `.github/workflows/agentkit.yml`, `.github/workflows/agentkit-policy.yml`, `.vale.ini` | Overwritten. Local edits are conflicts. Listed in `.agentkit/lock.json`. |
 | project | `.agentkit/project.md`, `.agentkit/config.json`, `.agentkit/overlays/`, `verbs/*`, `mise.toml`, `.devcontainer/` | Created once. Never touched. |
 
 ## Verbs
