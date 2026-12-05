@@ -235,6 +235,7 @@ export async function render(dir: string, kitDir: string = KIT_DIR, opts: { sha?
   put('.githooks/pre-push', await kit('hooks/pre-push'), 0o755);
 
   put('.github/workflows/agentkit.yml', substitute(await kit('ci/agentkit.yml'), vars));
+  put('.github/workflows/agentkit-policy.yml', substitute(await kit('ci/agentkit-policy.yml'), vars));
   put('.github/ISSUE_TEMPLATE/brief.md', await kit('github/ISSUE_TEMPLATE/brief.md'));
   put('.github/pull_request_template.md', await kit('github/pull_request_template.md'));
   const owners = await codeOwners(dir);

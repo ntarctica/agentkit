@@ -632,7 +632,7 @@ test('sync renders the PR template, workflows, pr-policy job, deny rules and the
     assert.ok(await exists(dir, `.claude/skills/${w}/SKILL.md`), w);
   }
   assert.match(await read(dir, '.agentkit/workflows/execute.md'), /ship/);
-  const ci = await read(dir, '.github/workflows/agentkit.yml');
+  const ci = await read(dir, '.github/workflows/agentkit-policy.yml');
   assert.match(ci, /pull_request_review/);
   assert.match(ci, /pr-policy/);
   assert.match(ci, /bin\/agentkit\.js/);

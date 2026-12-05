@@ -1,20 +1,26 @@
 # Managed by agentkit. Do not edit.
 name: agentkit
 
+# Code checks run only when the PR head changes. Events that change only the description, labels or reviews do
+# not start this workflow, so they create no check runs: the `gate` and `audit` results for the head commit stand.
+# A job skipped by an `if` would instead report a skipped check, which counts as passing and replaces a failure.
+# The policy job runs on every PR event and review, from agentkit-policy.yml.
 on:
-  push:
-    branches: [main]
   pull_request:
-    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
-  pull_request_review:
-    types: [submitted, dismissed]
+    types: [opened, synchronize, reopened]
+
+# A new push cancels the older run for the same PR. `gate` still reports for the cancelled run (always()), as a
+# failure on the superseded commit, never as skipped.
+concurrency:
+  group: agentkit-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
   checks:
-    # Runs on every PR event. A skipped run would count as passing and could replace a failed one on the same commit.
+    # No `if`: a skipped job would report a skipped check, which counts as passing.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -120,35 +126,4 @@ jobs:
             echo "::warning::verbs/audit is a stub or missing; skipped"
           else
             verbs/audit
-          fi
-
-  # Not named pr-policy: a job with that name would create a check run that satisfies the required context by itself.
-  # The verdict is the commit status `pr-policy`, which each run replaces.
-  policy:
-    if: github.event_name == 'pull_request' || github.event_name == 'pull_request_review'
-    runs-on: ubuntu-latest
-    concurrency:
-      group: pr-policy-${{ github.event.pull_request.number }}
-      cancel-in-progress: true
-    permissions:
-      contents: read
-      statuses: write
-      # write: enables auto-merge for high-risk PRs cleared by yolo mode.
-      pull-requests: write
-    steps:
-      # The base branch, not the PR: the PR must not supply the rules (.agentkit/pr.json) or the code that judge it.
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.base.sha }}
-      - uses: jdx/mise-action@v2
-      - name: pr-policy
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          # Set by `agentkit yolo`; a repository variable, so a PR cannot change it.
-          AGENTKIT_YOLO_UNTIL: ${{ vars.AGENTKIT_YOLO_UNTIL }}
-        run: |
-          if [ -f bin/agentkit.js ] && grep -q '"name": "agentkit"' package.json 2>/dev/null; then
-            node bin/agentkit.js pr-policy
-          else
-            mise x node@lts -- npx -y github:ntarctica/agentkit{{kit.ref}} pr-policy
           fi

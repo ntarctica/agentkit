@@ -44,7 +44,7 @@ Agents, hooks, CI and evals call `verbs/{fmt,check,test,contract,audit,build,run
 | Done | Claude Stop hook | `deps.ts check`, `verbs/check`; blocks completion on failure, gives up after 3 |
 | Commit | `.githooks/pre-commit` | `deps.ts check`, `verbs/fmt --check`, `verbs/check` |
 | Push | `.githooks/pre-push` | `verbs/contract`, `verbs/audit` |
-| Merge | CI | In parallel: `checks` job (`agentkit verify`, `deps.ts check`, `cargo metadata --locked`, `verbs/check`, Vale), `contract shard` jobs (`verbs/contract`), `audit` job (`verbs/audit`). `gate` passes when `checks` and every shard pass. |
+| Merge | CI | In parallel: `checks` job (`agentkit verify`, `deps.ts check`, `cargo metadata --locked`, `verbs/check`, Vale), `contract shard` jobs (`verbs/contract`), `audit` job (`verbs/audit`). `gate` passes when `checks` and every shard pass. These run when a PR opens, reopens or gets new commits (`agentkit.yml`). `pr-policy` runs on every PR event and review (`agentkit-policy.yml`). |
 
 Git hooks and CI apply to every agent. Claude hooks are an accelerator.
 
