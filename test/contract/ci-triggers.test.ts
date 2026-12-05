@@ -1,29 +1,30 @@
-// Code checks run only when the PR head changes; pr-policy runs on every PR event. Two workflows, so events that
-// change only metadata start no code jobs and create no skipped `gate` or `audit` check that would count as passing.
+// Code checks run only when the PR head changes; pr-policy runs on every PR event; the full suite only on demand.
+// Separate workflows, so events that change only metadata create no skipped `gate` check that would count as passing.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as core from '../../src/core/index.ts';
 import { ciJob, read, tmpProject } from '../core/helpers.ts';
 
-async function workflows(): Promise<{ code: string; policy: string }> {
+async function workflows(): Promise<{ code: string; policy: string; full: string }> {
   const dir = await tmpProject();
   await core.init(dir);
-  return { code: await read(dir, '.github/workflows/agentkit.yml'), policy: await read(dir, '.github/workflows/agentkit-policy.yml') };
+  const wf = (name: string) => read(dir, `.github/workflows/${name}`);
+  return { code: await wf('agentkit.yml'), policy: await wf('agentkit-policy.yml'), full: await wf('agentkit-full.yml') };
 }
 
 const on = (wf: string): string => /\non:\n((?: {2}.*\n)+)/.exec(wf)?.[1] ?? '';
 const jobs = (wf: string): string[] => [...wf.slice(wf.indexOf('\njobs:\n')).matchAll(/\n {2}([a-z-]+):\n/g)].map((m) => m[1]);
 
-test('code checks run only on pull_request opened, synchronize and reopened', async () => {
+test('pull requests run only checks and gate, on opened, synchronize and reopened', async () => {
   const { code } = await workflows();
   assert.equal(on(code), '  pull_request:\n    types: [opened, synchronize, reopened]\n');
   assert.doesNotMatch(code, /\n {2}push:|pull_request_review|pull_request_target/, 'no push to main, no review runs');
-  assert.deepEqual(jobs(code), ['checks', 'contract-shard', 'gate', 'audit']);
+  assert.deepEqual(jobs(code), ['checks', 'gate']);
 });
 
 test('no code job can be skipped: only gate has an if, and it is always()', async () => {
   const { code } = await workflows();
-  for (const job of ['checks', 'contract-shard', 'audit']) assert.doesNotMatch(ciJob(code, job), /\n {4}if:/, job);
+  assert.doesNotMatch(ciJob(code, 'checks'), /\n {4}if:/);
   const ifs = [...code.matchAll(/\n {4}if: (.*)\n/g)].map((m) => m[1]);
   assert.deepEqual(ifs, ['always()']);
 });
@@ -43,4 +44,12 @@ test('pr-policy runs from its own workflow on every PR event and review', async 
   assert.doesNotMatch(ciJob(policy, 'policy'), /\n {4}if:/, 'never skipped');
   assert.doesNotMatch(code, /pr-policy/, 'the code workflow does not run pr-policy');
   assert.match(policy, /^# Managed by agentkit\. Do not edit\.\n/);
+});
+
+test('the full suite runs only on manual dispatch and cannot report a required check', async () => {
+  const { full, code } = await workflows();
+  assert.equal(on(full), '  workflow_dispatch:\n');
+  assert.deepEqual(jobs(full), ['checks', 'contract-shard', 'audit', 'full']);
+  assert.doesNotMatch(full, /\n {2}(gate|policy):\n|pr-policy/, 'no job named gate, no pr-policy status');
+  assert.equal(ciJob(full, 'checks'), ciJob(code, 'checks'), 'one checks job, shared');
 });

@@ -1,0 +1,65 @@
+# Managed by agentkit. Do not edit.
+name: agentkit full
+
+# The full suite on demand: Actions > agentkit full > Run workflow, or `gh workflow run agentkit-full.yml --ref <branch>`.
+# No other trigger, so it costs nothing until started. Its job names differ from the required `gate`; it cannot
+# satisfy or replace a required check.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+{{ci.jobs.checks}}
+  contract-shard:
+    # verbs/contract in parallel shards, from "ci": {"contractShards": N} in .agentkit/config.json (default 1).
+    # Starts with `checks`, not after it.
+    name: contract shard ${{ matrix.shard }}/{{ci.contract.shards}}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: {{ci.contract.matrix}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      # Same cache as `checks`: see the note there.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: hashFiles('Cargo.lock') != ''
+        continue-on-error: true
+      - name: verbs/contract
+        run: |
+          if grep -q 'agentkit: unimplemented' verbs/contract; then
+            echo "::warning::verbs/contract is a stub; skipped"
+          else
+            # Unset with one shard, so a verbs/contract that predates sharding runs as before.
+            if [ {{ci.contract.shards}} -gt 1 ]; then export CONTRACT_SHARD="${{ matrix.shard }}/{{ci.contract.shards}}"; fi
+            verbs/contract
+          fi
+
+  audit:
+    # Network-bound, so it runs beside the other jobs instead of after them.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      - name: verbs/audit
+        run: |
+          if [ ! -f verbs/audit ] || grep -q 'agentkit: unimplemented' verbs/audit; then
+            echo "::warning::verbs/audit is a stub or missing; skipped"
+          else
+            verbs/audit
+          fi
+
+  full:
+    if: always()
+    needs: [checks, contract-shard, audit]
+    runs-on: ubuntu-latest
+    steps:
+      - name: every job passed
+        run: |
+          if [ "${{ needs.checks.result }}" != success ] || [ "${{ needs.contract-shard.result }}" != success ] || [ "${{ needs.audit.result }}" != success ]; then
+            echo "::error::checks: ${{ needs.checks.result }}, contract shards: ${{ needs.contract-shard.result }}, audit: ${{ needs.audit.result }}"
+            exit 1
+          fi

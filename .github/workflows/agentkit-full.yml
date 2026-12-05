@@ -1,0 +1,117 @@
+# Managed by agentkit. Do not edit.
+name: agentkit full
+
+# The full suite on demand: Actions > agentkit full > Run workflow, or `gh workflow run agentkit-full.yml --ref <branch>`.
+# No other trigger, so it costs nothing until started. Its job names differ from the required `gate`; it cannot
+# satisfy or replace a required check.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    # No `if`: in the PR workflow a skipped job would report a skipped check, which counts as passing.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      # Rust: cold compiles dominate verbs/check. Pinned to a commit (v2.9.3): third-party code in CI.
+      # A cache failure (for example no Rust toolchain on PATH) must not fail the gate.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: hashFiles('Cargo.lock') != ''
+        continue-on-error: true
+      - name: verify managed files
+        run: |
+          # agentkit checks itself with its own checkout; other projects use the pinned release.
+          if [ -f bin/agentkit.js ] && grep -q '"name": "agentkit"' package.json 2>/dev/null; then
+            node bin/agentkit.js verify
+          else
+            mise x node@lts -- npx -y github:ntarctica/agentkit#b139378c8cc5d7936eb2b4a4d0a63e3f765eb466 verify
+          fi
+      - name: dependency policy
+        run: |
+          if [ -f package.json ] || [ -f Cargo.toml ]; then
+            mise x node@lts -- node .agentkit/bin/deps.ts check
+          fi
+      - name: code shape
+        run: |
+          if [ -f .agentkit/bin/shape.ts ]; then
+            mise x node@lts -- node .agentkit/bin/shape.ts check
+          fi
+      - name: cargo lockfile
+        run: |
+          if [ -f Cargo.toml ]; then
+            if command -v cargo >/dev/null 2>&1; then
+              cargo metadata --locked --format-version 1 >/dev/null
+            else
+              mise x rust@stable -- cargo metadata --locked --format-version 1 >/dev/null
+            fi
+          fi
+      - name: verbs/check
+        run: |
+          if grep -q 'agentkit: unimplemented' verbs/check; then
+            echo "::warning::verbs/check is a stub; skipped"
+          else
+            verbs/check
+          fi
+      - name: prose
+        run: |
+          files=""
+          for f in AGENTS.md .agentkit/project.md README.md; do
+            [ -f "$f" ] && files="$files $f"
+          done
+          mise x vale@latest -- vale $files
+
+  contract-shard:
+    # verbs/contract in parallel shards, from "ci": {"contractShards": N} in .agentkit/config.json (default 1).
+    # Starts with `checks`, not after it.
+    name: contract shard ${{ matrix.shard }}/1
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      # Same cache as `checks`: see the note there.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: hashFiles('Cargo.lock') != ''
+        continue-on-error: true
+      - name: verbs/contract
+        run: |
+          if grep -q 'agentkit: unimplemented' verbs/contract; then
+            echo "::warning::verbs/contract is a stub; skipped"
+          else
+            # Unset with one shard, so a verbs/contract that predates sharding runs as before.
+            if [ 1 -gt 1 ]; then export CONTRACT_SHARD="${{ matrix.shard }}/1"; fi
+            verbs/contract
+          fi
+
+  audit:
+    # Network-bound, so it runs beside the other jobs instead of after them.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      - name: verbs/audit
+        run: |
+          if [ ! -f verbs/audit ] || grep -q 'agentkit: unimplemented' verbs/audit; then
+            echo "::warning::verbs/audit is a stub or missing; skipped"
+          else
+            verbs/audit
+          fi
+
+  full:
+    if: always()
+    needs: [checks, contract-shard, audit]
+    runs-on: ubuntu-latest
+    steps:
+      - name: every job passed
+        run: |
+          if [ "${{ needs.checks.result }}" != success ] || [ "${{ needs.contract-shard.result }}" != success ] || [ "${{ needs.audit.result }}" != success ]; then
+            echo "::error::checks: ${{ needs.checks.result }}, contract shards: ${{ needs.contract-shard.result }}, audit: ${{ needs.audit.result }}"
+            exit 1
+          fi

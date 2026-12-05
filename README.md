@@ -44,11 +44,11 @@ Agents, hooks, CI and evals call `verbs/{fmt,check,test,contract,audit,build,run
 | Done | Claude Stop hook | `deps.ts check`, `verbs/check`; blocks completion on failure, gives up after 3 |
 | Commit | `.githooks/pre-commit` | `deps.ts check`, `verbs/fmt --check`, `verbs/check` |
 | Push | `.githooks/pre-push` | `verbs/contract`, `verbs/audit` |
-| Merge | CI | In parallel: `checks` job (`agentkit verify`, `deps.ts check`, `cargo metadata --locked`, `verbs/check`, Vale), `contract shard` jobs (`verbs/contract`), `audit` job (`verbs/audit`). `gate` passes when `checks` and every shard pass. These run when a PR opens, reopens or gets new commits (`agentkit.yml`). `pr-policy` runs on every PR event and review (`agentkit-policy.yml`). |
+| Merge | CI | `checks` job (`agentkit verify`, `deps.ts check`, `code shape`, `cargo metadata --locked`, `verbs/check`, Vale) and the required `gate` summary, when a PR opens, reopens or gets new commits (`agentkit.yml`). `pr-policy` on every PR event and review (`agentkit-policy.yml`). The full suite (`checks`, `verbs/contract` shards, `verbs/audit`) only on manual dispatch (`agentkit-full.yml`). |
 
 Git hooks and CI apply to every agent. Claude hooks are an accelerator.
 
-CI runs `verbs/contract` in N parallel jobs when `.agentkit/config.json` sets `"ci": {"contractShards": N}` (1 to 16, default 1). Each job sets `CONTRACT_SHARD=k/N`, and the project's `verbs/contract` runs only shard k. The required `gate` check passes when `checks` and every shard pass.
+Pull requests run only the cheap checks: the pre-push hook has already run `verbs/contract` and `verbs/audit` on every pushed commit. The full suite runs in GitHub Actions only when started by hand: Actions, `agentkit full`, Run workflow, or `gh workflow run agentkit-full.yml --ref <branch>`. It runs `verbs/contract` in N parallel jobs when `.agentkit/config.json` sets `"ci": {"contractShards": N}` (1 to 16, default 1). Each job sets `CONTRACT_SHARD=k/N`, and the project's `verbs/contract` runs only shard k.
 
 ## Pull requests
 
@@ -59,7 +59,7 @@ Setup, once per repository:
 1. Create a GitHub App with repository permissions Contents (read and write), Pull requests (read and write), Workflows (read and write) and Checks (read). Workflows lets the bot push changes to `.github/workflows`; those paths are code-owned, so they still need your approval. Turn the webhook off. Install the app on the repository and download its private key.
 2. Store the private key in 1Password (`op document create <key>.pem --title "agentkit GitHub App"`) and delete the file. Write `~/.config/agentkit/github-app.json`: `{"clientId": "<Client ID>", "privateKeyRef": "op://<vault>/agentkit GitHub App/<field>"}`. agentkit reads the key with `op read` when it needs a token. Without 1Password, use `"privateKeyPath": "<key.pem>"` on a file with mode 0600.
 3. Add `"bot": {"slug": "<app-slug>"}` and `"owners": ["@<you>"]` to `.agentkit/pr.json` and run `agentkit sync`. This renders `.github/CODEOWNERS` for the protected harness and policy paths.
-4. Merge that change, then run `agentkit github setup`. It uses your own `gh` login to apply the `main` ruleset (required checks `gate`, `audit` and `pr-policy`; code-owner review when owners are set), squash-only merging, auto-merge, labels and the `pr-assets` branch.
+4. Merge that change, then run `agentkit github setup`. It uses your own `gh` login to apply the `main` ruleset (required checks `gate` and `pr-policy`; code-owner review when owners are set), squash-only merging, auto-merge, labels and the `pr-assets` branch.
 
 Code owners are what make high risk enforceable. A PR runs the CI workflow from its own branch, so a PR that edits `.github/workflows` could fake the `pr-policy` check. GitHub reads `CODEOWNERS` from the base branch and requires an owner's approval for the protected paths (workflows, hooks, verbs, agent settings, `AGENTS.md`, `.agentkit/` policy files) regardless. `pr-policy` runs from the base branch and requires approval for the other high-risk paths.
 
