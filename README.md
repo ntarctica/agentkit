@@ -107,3 +107,5 @@ Trials run in containers by default (`--sandbox container`; Docker API, e.g. `co
 ```sh
 verbs/check
 ```
+
+This is really very simply amazing!
