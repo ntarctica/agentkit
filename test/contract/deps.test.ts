@@ -533,6 +533,40 @@ test('f4: check requires integrity to be exactly one sha512 token with a 64-byte
   }
 });
 
+test('f5: inBundle is accepted only for nested entries without resolved that the bundling parent lists', async () => {
+  const dir = await project();
+  const parent = (bundle?: string[]) => ({ ...lockEntry('parent', '1.0.0'), ...(bundle ? { bundleDependencies: bundle } : {}) });
+  const bundled = { version: '1.0.0', inBundle: true };
+  const write = (entries: Record<string, unknown>) => writeLock(dir, {}, entries);
+
+  const rejected: Array<Record<string, unknown>> = [
+    { 'node_modules/b': bundled },
+    { 'node_modules/parent': parent(), 'node_modules/parent/node_modules/b': { ...bundled, resolved: tarball('b', '1.0.0') } },
+    { 'node_modules/parent': parent(['other']), 'node_modules/parent/node_modules/b': bundled },
+    { 'node_modules/parent/node_modules/b': bundled },
+  ];
+  for (const entries of rejected) {
+    await write(entries);
+    const r = await deps(dir, 'check');
+    assert.equal(r.status, 1, JSON.stringify(entries));
+    assert.match(r.stderr, /node_modules\/b.*integrity/, JSON.stringify(entries));
+  }
+
+  const accepted: Array<Record<string, unknown>> = [
+    { 'node_modules/parent': parent(), 'node_modules/parent/node_modules/b': bundled },
+    {
+      'node_modules/parent': parent(['b']),
+      'node_modules/parent/node_modules/b': bundled,
+      'node_modules/parent/node_modules/b/node_modules/c': bundled,
+    },
+  ];
+  for (const entries of accepted) {
+    await write(entries);
+    const r = await deps(dir, 'check');
+    assert.equal(r.status, 0, `${JSON.stringify(entries)}: ${r.stderr}`);
+  }
+});
+
 // ---- guard ----
 
 test('guard denies installing a package that is not allowlisted and allows it once listed', async () => {
