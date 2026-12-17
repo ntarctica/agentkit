@@ -114,7 +114,8 @@ function parentKey(key: string): string | null {
 }
 
 // inBundle is trusted only for an entry nested in another package, without its own resolved, whose nearest
-// non-bundled ancestor lists it (or its bundled parent) in bundleDependencies when the lockfile records them.
+// non-bundled ancestor lists it (or its bundled parent) in bundleDependencies. npm decides by that list and
+// ignores inBundle: an entry the list does not name is downloaded.
 function isBundled(packages: Record<string, LockEntry>, key: string, entry: LockEntry): boolean {
   if (!entry.inBundle || entry.resolved !== undefined) return false;
   let child = key;
@@ -123,7 +124,7 @@ function isBundled(packages: Record<string, LockEntry>, key: string, entry: Lock
     if (p === undefined) return false;
     if (p.inBundle) continue;
     const listed = p.bundleDependencies;
-    if (listed === undefined || listed === true) return true;
+    if (listed === true) return true;
     return Array.isArray(listed) && listed.includes(installName(child));
   }
   return false;
@@ -200,7 +201,7 @@ export function locked(root: string): Locked[] {
   for (const { name, entry, bundled } of lockEntries(lock)) {
     if (!entry.version || isLocal(entry)) continue;
     const digest = sha512(entry.integrity);
-    seen.set(`${name}@${entry.version} ${digest}`, {
+    seen.set(`${name}@${entry.version} ${digest} ${bundled}`, {
       ecosystem: 'npm',
       name,
       version: entry.version,
