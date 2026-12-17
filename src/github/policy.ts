@@ -52,6 +52,7 @@ export interface PolicyInput {
   botLogin: string;
   author?: string;
   assignees?: string[];
+  bots?: string[]; // logins the API reports as type Bot (author, assignees)
   config: PrConfig;
   contributors?: ContributorFacts; // absent: the contributor rule is not evaluated
   yoloUntil?: string | null; // AGENTKIT_YOLO_UNTIL repository variable, YYYY-MM-DD

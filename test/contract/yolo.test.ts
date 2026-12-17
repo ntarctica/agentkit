@@ -360,7 +360,7 @@ async function runPolicy(files: Json[], yoloUntil: string) {
     if (q.path === `/repos/${OWNER_REPO}/pulls/5/files`) return [200, files];
     if (q.path === `/repos/${OWNER_REPO}/pulls/5/reviews`) return [200, []];
     // Contributor history: no merged PRs, so the repository is not established and the contributor rule is off.
-    if (q.method === 'GET' && q.path === '/search/issues') return [200, { total_count: 0, items: [] }];
+    if (q.method === 'GET' && q.path === '/search/issues') return [200, { total_count: 0, incomplete_results: false, items: [] }];
     if (q.path === '/graphql') return [200, { data: { enablePullRequestAutoMerge: { pullRequest: { number: 5 } } } }];
     return undefined;
   });

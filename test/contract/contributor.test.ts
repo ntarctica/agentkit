@@ -181,6 +181,22 @@ test('contributor: with several assignees the strictest standing applies', async
   assert.deepEqual([fine.tier, fine.ok], ['low', true], fine.failures.join('; '));
 });
 
+test('contributor: a user the API reports as a bot is a bot, with or without the [bot] suffix', async () => {
+  const { evaluate } = await policy();
+  const r = evaluate(input({ author: 'Copilot', bots: ['Copilot'], assignees: ['carol'] }));
+  assert.ok(flagged(r));
+  assert.ok(
+    r.reasons.some((x: string) => /@carol/.test(x)),
+    r.reasons.join('; '),
+  );
+  assert.ok(!r.reasons.some((x: string) => /Copilot/.test(x)));
+  const assignedBot = evaluate(input({ assignees: ['Copilot'], bots: ['Copilot'] }));
+  assert.ok(
+    assignedBot.reasons.some((x: string) => /unknown/.test(x)),
+    assignedBot.reasons.join('; '),
+  );
+});
+
 // ---- owners ----
 
 test('contributor: owners are exempt, including the repository owner when pr.json names no user', async () => {
@@ -223,6 +239,33 @@ test('contributor: approving your own bot-authored PR does not count, even as a 
   const other = evaluate(input({ body, config: teams, reviews: [approve('dave')] }));
   assert.equal(other.ok, true, `team-only owners: any other person counts: ${other.failures.join('; ')}`);
   assert.equal(evaluate(input({ body, reviews: [approve('carol')] })).ok, false);
+});
+
+test('contributor: with an unknown contributor and no named user owner, no approval suffices', async () => {
+  const { evaluate } = await policy();
+  const body = withCatchUp();
+  const org = facts({ repoOwnerType: 'Organization' });
+  for (const over of [{ config: config(['@acme/maintainers']) }, { config: config(), contributors: org }]) {
+    const r = evaluate(input({ ...over, body, assignees: [], reviews: [approve('dave'), approve('octo')] }));
+    assert.equal(r.ok, false);
+    assert.ok(
+      r.failures.some((f: string) => /assign/i.test(f) && /asked/i.test(f)),
+      r.failures.join('; '),
+    );
+  }
+  const named = evaluate(input({ body, assignees: [], reviews: [approve('octo')] }));
+  assert.equal(named.ok, true, `a named owner can approve an unknown contributor: ${named.failures.join('; ')}`);
+});
+
+test('contributor: an organization repository with no owners in pr.json accepts any other person; a personal one its owner', async () => {
+  const { evaluate } = await policy();
+  const body = withCatchUp();
+  const org = facts({ repoOwnerType: 'Organization' });
+  assert.equal(evaluate(input({ body, config: config(), contributors: org, reviews: [approve('dave')] })).ok, true);
+  assert.equal(evaluate(input({ body, config: config(), contributors: org, reviews: [approve('carol')] })).ok, false);
+  const personal = facts({ repoOwnerType: 'User' });
+  assert.equal(evaluate(input({ body, config: config(), contributors: personal, reviews: [approve('dave')] })).ok, false);
+  assert.equal(evaluate(input({ body, config: config(), contributors: personal, reviews: [approve('acme')] })).ok, true);
 });
 
 test('contributor: "Brief and design" needs a non-empty Catch-up line', async () => {
@@ -313,12 +356,14 @@ interface Req {
 // Merged PRs in the fake repository: a total, and per login the mergedAt of PRs they authored and of bot PRs
 // assigned to them. Answers GitHub search query strings with repo:, is:pr, is:merged, author:, assignee: and merged:>=.
 interface World {
-  total: number;
+  total: number | string;
   authored: Record<string, string[]>;
   assigned: Record<string, string[]>;
+  incomplete?: boolean; // REST search reports incomplete_results
+  skew?: boolean; // GraphQL counts fewer PRs in total than in the recent window
 }
 
-function search(world: World, q: string): { issueCount: number; nodes: Json[] } {
+function search(world: World, q: string): { issueCount: number | string; nodes: Json[] } {
   assert.match(q, new RegExp(`(^|\\s)repo:${OWNER_REPO}(\\s|$)`));
   assert.match(q, /(^|\s)is:pr(\s|$)/);
   assert.match(q, /(^|\s)is:merged(\s|$)/);
@@ -332,8 +377,14 @@ function search(world: World, q: string): { issueCount: number; nodes: Json[] } 
   } else if (author) dates = world.authored[author] ?? [];
   else return { issueCount: world.total, nodes: [] };
   if (since) dates = dates.filter((d) => d >= since);
+  else if (world.skew) return { issueCount: 0, nodes: [] };
   return { issueCount: dates.length, nodes: dates.map((mergedAt) => ({ mergedAt })) };
 }
+
+const restSearch = (world: World, q: Req): [number, unknown] => [
+  200,
+  { total_count: search(world, q.search.get('q') ?? '').issueCount, incomplete_results: world.incomplete ?? false, items: [] },
+];
 
 // Each `alias: search(query: $var ...)` in the query is answered from `world`.
 function answerSearch(world: World, body: Json | null): Json {
@@ -395,8 +446,9 @@ function pullRoutes(world: World | 'error', pr: Json, reviews: Json[]) {
           title: 'feat(cart): add refunds',
           body: BODY,
           labels: [],
-          user: { login: BOT },
-          assignees: [{ login: 'carol' }],
+          user: { login: BOT, type: 'Bot' },
+          assignees: [{ login: 'carol', type: 'User' }],
+          base: { repo: { owner: { login: 'acme', type: 'User' } } },
           head: { sha: HEAD_SHA },
           ...pr,
         },
@@ -405,8 +457,7 @@ function pullRoutes(world: World | 'error', pr: Json, reviews: Json[]) {
     if (q.path === `/repos/${OWNER_REPO}/pulls/5/reviews`)
       return [200, reviews.map((r) => ({ user: { login: r.login, type: r.type }, state: r.state }))];
     if (q.method === 'POST' && q.path === `/repos/${OWNER_REPO}/statuses/${HEAD_SHA}`) return [201, {}];
-    if (q.method === 'GET' && q.path === '/search/issues')
-      return [200, { total_count: search(world === 'error' ? ESTABLISHED : world, q.search.get('q') ?? '').issueCount }];
+    if (q.method === 'GET' && q.path === '/search/issues') return restSearch(world === 'error' ? ESTABLISHED : world, q);
     if (q.path === '/graphql' && /search\(/.test(String(q.body?.query)))
       return world === 'error' ? [200, { errors: [{ message: 'search is unavailable' }] }] : [200, answerSearch(world, q.body)];
     if (q.path === '/graphql') return [200, { data: { enablePullRequestAutoMerge: { pullRequest: { number: 5 } } } }];
@@ -414,19 +465,19 @@ function pullRoutes(world: World | 'error', pr: Json, reviews: Json[]) {
   };
 }
 
-async function repo(owners: string[] = ['@octo']): Promise<string> {
+async function repo(owners: string[] = ['@octo'], prJson: Json = config(owners)): Promise<string> {
   const dir = await tmpProject('shop');
   await put(dir, 'src/cart.ts', 'export const c = 1;\n');
-  await put(dir, '.agentkit/pr.json', json(config(owners)));
+  await put(dir, '.agentkit/pr.json', json(prJson));
   git(dir, 'add', '-A');
   git(dir, 'commit', '-qm', 'chore: initial');
   return dir;
 }
 
-async function runPolicy(world: World | 'error', pr: Json, reviews: Json[], yoloUntil = '') {
+async function runPolicy(world: World | 'error', pr: Json, reviews: Json[], yoloUntil = '', owners?: string[]) {
   const gh = await fakeGitHub(pullRoutes(world, pr, reviews));
   try {
-    const dir = await repo();
+    const dir = await repo(owners);
     const event = join(dir, '.git', 'event.json');
     const summary = join(dir, '.git', 'summary.md');
     await writeFile(event, json({ pull_request: { number: 5 }, repository: { full_name: OWNER_REPO } }));
@@ -509,6 +560,35 @@ test('pr-policy: a login that could carry search syntax is an error verdict, nev
   }
 });
 
+test('pr-policy: incomplete or malformed search counts are an error verdict', async () => {
+  for (const world of [
+    { ...ESTABLISHED, incomplete: true },
+    { ...ESTABLISHED, total: '60' },
+    { ...ESTABLISHED, skew: true, authored: { carol: many(4) } },
+  ]) {
+    const { r, statuses } = await runPolicy(world, {}, []);
+    assert.notEqual(r.status, 0, JSON.stringify(world));
+    assert.equal(statuses.at(-1)?.state, 'error', JSON.stringify(world));
+  }
+});
+
+test('pr-policy: a PR opened by a bot without the [bot] suffix is judged by its assignees', async () => {
+  const pr = { user: { login: 'Copilot', type: 'Bot' }, assignees: [{ login: 'carol', type: 'User' }] };
+  const { r, summary, statuses } = await runPolicy(ESTABLISHED, pr, []);
+  assert.equal(r.status, 0, r.stderr + summary);
+  assert.equal(statuses.at(-1)?.state, 'failure');
+  assert.match(summary, /@carol is new/);
+  assert.doesNotMatch(summary, /@Copilot/);
+});
+
+test('pr-policy: in an organization repository with no owners, any other person can approve', async () => {
+  const pr = { body: withCatchUp(), base: { repo: { owner: { login: 'acme', type: 'Organization' } } } };
+  const org = await runPolicy(ESTABLISHED, pr, [approve('dave')], '', []);
+  assert.equal(org.statuses.at(-1)?.state, 'success', org.summary + org.r.stderr);
+  const personal = await runPolicy(ESTABLISHED, { body: withCatchUp() }, [approve('dave')], '', []);
+  assert.equal(personal.statuses.at(-1)?.state, 'failure', personal.summary);
+});
+
 test('pr-policy: an unreadable contributor history is an error verdict', async () => {
   const { r, statuses } = await runPolicy('error', {}, []);
   assert.notEqual(r.status, 0);
@@ -556,22 +636,38 @@ test('pr status shows the same contributor result as pr-policy', async () => {
   }
 });
 
-async function prCreate(world: World, user: [number, unknown]) {
+// Like GitHub, POST /assignees answers with the issue and silently drops logins that cannot be assigned.
+async function prCreate(world: World, user: [number, unknown], opts: { prJson?: Json; pull?: Json; collaborators?: string[] } = {}) {
   const gh = await fakeGitHub((q) => {
     const app = appRoutes(q);
     if (app) return app;
     if (q.method === 'GET' && q.path === '/user') return q.auth === 'Bearer user-token' ? user : [401, { message: 'bad token' }];
     if (q.method === 'POST' && q.path === `/repos/${OWNER_REPO}/pulls`)
-      return [201, { number: 12, html_url: `https://github.com/${OWNER_REPO}/pull/12`, node_id: 'PR_node12' }];
-    if (q.method === 'POST' && q.path === `/repos/${OWNER_REPO}/issues/12/assignees`) return [201, {}];
+      return [
+        201,
+        {
+          number: 12,
+          html_url: `https://github.com/${OWNER_REPO}/pull/12`,
+          node_id: 'PR_node12',
+          user: { login: BOT, type: 'Bot' },
+          assignees: [],
+          base: { repo: { owner: { login: 'acme', type: 'User' } } },
+          ...opts.pull,
+        },
+      ];
+    if (q.method === 'POST' && q.path === `/repos/${OWNER_REPO}/issues/12/assignees`) {
+      const wanted = (q.body?.assignees as string[]) ?? [];
+      const kept = wanted.filter((a) => !opts.collaborators || opts.collaborators.includes(a));
+      return [201, { number: 12, assignees: kept.map((login) => ({ login, type: 'User' })) }];
+    }
     if (q.method === 'POST' && q.path === `/repos/${OWNER_REPO}/issues/12/labels`) return [200, []];
-    if (q.method === 'GET' && q.path === '/search/issues') return [200, { total_count: search(world, q.search.get('q') ?? '').issueCount }];
+    if (q.method === 'GET' && q.path === '/search/issues') return restSearch(world, q);
     if (q.path === '/graphql' && /search\(/.test(String(q.body?.query))) return [200, answerSearch(world, q.body)];
     if (q.path === '/graphql') return [200, { data: { enablePullRequestAutoMerge: { pullRequest: { number: 12 } } } }];
     return undefined;
   });
   try {
-    const dir = await repo();
+    const dir = await repo(undefined, opts.prJson);
     const origin = await mkdtemp(join(tmpdir(), 'agentkit-contrib-origin-'));
     execFileSync('git', ['init', '-q', '--bare', origin]);
     git(dir, 'branch', '-M', 'main');
@@ -609,10 +705,10 @@ test('pr create assigns the requesting person, as the bot, from the login behind
   assert.equal(gh.automerge().length, 1, 'active person: low risk auto-merges');
 });
 
-test('pr create labels a new contributor high and does not enable auto-merge', async () => {
+test('pr create labels from the diff alone and does not enable auto-merge for a new contributor', async () => {
   const { r, gh, label } = await prCreate(ESTABLISHED, [200, { login: 'carol' }]);
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(label, ['risk:high']);
+  assert.deepEqual(label, ['risk:low'], 'the label outlives the contributor verdict');
   assert.equal(gh.automerge().length, 0);
   assert.match(r.stdout, /carol/);
 });
@@ -622,6 +718,35 @@ test('pr create warns and continues when it cannot tell who is asking; the PR is
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stderr, /warning|could not/i);
   assert.equal(assign, undefined);
-  assert.deepEqual(label, ['risk:high']);
+  assert.deepEqual(label, ['risk:low']);
   assert.equal(gh.automerge().length, 0);
+  assert.match(r.stdout, /unknown/);
+});
+
+test('pr create treats an assignment GitHub dropped as failed: warning, unknown contributor', async () => {
+  const { r, gh, assign, label } = await prCreate(ESTABLISHED, [200, { login: 'mallory' }], { collaborators: ['dave'] });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(assign, 'assignment attempted');
+  assert.match(r.stderr, /warning/i);
+  assert.match(r.stderr, /mallory/);
+  assert.deepEqual(label, ['risk:low']);
+  assert.equal(gh.automerge().length, 0);
+  assert.match(r.stdout, /unknown/);
+});
+
+test('pr create with an unreadable history labels from the diff and does not enable auto-merge', async () => {
+  const { r, gh, label } = await prCreate({ ...ESTABLISHED, incomplete: true }, [200, { login: 'dave' }]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(label, ['risk:low']);
+  assert.equal(gh.automerge().length, 0);
+  assert.match(r.stdout, /unreadable|incomplete/i);
+});
+
+test('pr create judges by the author GitHub returns, like pr-policy, when pr.json names no bot', async () => {
+  const world = { ...ESTABLISHED, authored: { carol: many(1) }, assigned: { carol: many(2) } };
+  const prJson = { risk: RISK, ui: [], owners: ['@octo'] };
+  const { r, gh, label } = await prCreate(world, [200, { login: 'carol' }], { prJson });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(label, ['risk:low']);
+  assert.equal(gh.automerge().length, 1, 'carol has 3 merged PRs counting bot PRs assigned to her');
 });

@@ -123,7 +123,7 @@ async function fakeGitHub(extra: Handler = () => undefined) {
         return send(201, { number: 12, html_url: `https://github.com/${OWNER_REPO}/pull/12`, node_id: 'PR_node12' });
       if (r.method === 'POST' && r.path === `/repos/${OWNER_REPO}/issues/12/labels`) return send(200, []);
       // Contributor history: no merged PRs, so the repository is not established and the contributor rule is off.
-      if (r.method === 'GET' && r.path === '/search/issues') return send(200, { total_count: 0, items: [] });
+      if (r.method === 'GET' && r.path === '/search/issues') return send(200, { total_count: 0, incomplete_results: false, items: [] });
       if (r.method === 'POST' && r.path === '/graphql')
         return send(200, { data: { enablePullRequestAutoMerge: { pullRequest: { number: 12 } } } });
       if (r.method === 'PUT' && r.path.startsWith(`/repos/${OWNER_REPO}/contents/`)) return send(201, { content: { path: r.path } });

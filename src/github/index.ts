@@ -9,7 +9,8 @@ import { subprocessEnv } from '../eval/agents.ts';
 import type { Client } from './api.ts';
 import { client, GitHubError, listAll, userToken } from './api.ts';
 import { installationToken } from './app.ts';
-import { assignRequester, withContributors } from './contributor.ts';
+import type { ApiPullPeople } from './contributor.ts';
+import { prCreateVerdict, pullPeople, withContributors } from './contributor.ts';
 import type { PrConfig, PrFile, PrReview } from './policy.ts';
 import {
   DEFAULT_CONFIG,
@@ -151,7 +152,7 @@ export async function prCreate(dir: string, opts: { title?: string; bodyFile?: s
   const tok = await installationToken(repo.owner, repo.name);
   await pushBranch(dir, repo, branch, tok);
   const gh = client(tok);
-  const { data: pr } = await gh.request<{ number: number; html_url: string; node_id: string }>(
+  const { data: pr } = await gh.request<ApiPullPeople & { number: number; html_url: string; node_id: string }>(
     'POST',
     `/repos/${repo.owner}/${repo.name}/pulls`,
     {
@@ -162,17 +163,9 @@ export async function prCreate(dir: string, opts: { title?: string; bodyFile?: s
       draft: opts.draft === true,
     },
   );
-  const assignee = await assignRequester(gh, repo.owner, repo.name, pr.number);
-  const facts = { title: opts.title, body, labels: [], files, reviews: [], botLogin: botLogin(cfg), config: cfg };
-  // Same tier as pr-policy; a history GitHub cannot read leaves the PR high risk.
-  const { tier, reasons } = await withContributors(gh, repo.owner, repo.name, {
-    ...facts,
-    author: facts.botLogin,
-    assignees: assignee ? [assignee] : [],
-  })
-    .then(evaluate)
-    .catch((e: Error) => ({ tier: 'high', reasons: [`contributor history unreadable: ${e.message}`] }));
-  await gh.request('POST', `/repos/${repo.owner}/${repo.name}/issues/${pr.number}/labels`, { labels: [`risk:${tier}`] });
+  const input = { title: opts.title, body, files, botLogin: botLogin(cfg), config: cfg };
+  const { label, tier, reasons } = await prCreateVerdict(gh, repo.owner, repo.name, pr, input);
+  await gh.request('POST', `/repos/${repo.owner}/${repo.name}/issues/${pr.number}/labels`, { labels: [`risk:${label}`] });
   console.log(pr.html_url);
   if (tier === 'low') {
     await gh.graphql(
@@ -260,14 +253,12 @@ export async function prAssets(dir: string, files: string[], opts: { pr?: string
 
 // ---- policy (CI) ----
 
-interface ApiPull {
+interface ApiPull extends ApiPullPeople {
   number: number;
   node_id: string;
   title: string;
   body: string | null;
   labels: Array<{ name: string }>;
-  user: { login: string };
-  assignees?: Array<{ login: string }>;
   head: { sha: string };
 }
 
@@ -306,8 +297,7 @@ async function pullFacts(gh: Client, owner: string, name: string, n: number, cfg
       .filter((r) => r.user)
       .map((r) => ({ login: r.user?.login ?? '', type: r.user?.type ?? 'User', state: r.state }) as PrReview),
     botLogin: botLogin(cfg),
-    author: pr.user.login,
-    assignees: (pr.assignees ?? []).map((a) => a.login),
+    ...pullPeople(pr),
     config: cfg,
     nodeId: pr.node_id,
     headSha: pr.head.sha,
