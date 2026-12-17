@@ -40,10 +40,10 @@ const CRATES_IO = 'registry+https://github.com/rust-lang/crates.io-index';
 const CARGO_LOCK_FIELDS = new Set(['name', 'version', 'source', 'checksum', 'dependencies']);
 // A committed tarball or node_modules file can be what a lockfile or a package manager picks up.
 const VENDORED = /(^|\/)node_modules(\/|$)|\.(?:tgz|tar\.gz|tar)$/i;
-// Specs a lock entry declares for its own dependencies: npm reads one with `:` or `/`, or a tarball name, as a
-// URL, git, alias, path or file.
+// Specs a lock entry declares for its own dependencies: only the characters of semver ranges and tags. npm reads
+// `:`, `/`, `\\`, a leading `.` or a tarball name as a URL, git, alias, path or file.
 const ENTRY_SPEC_TABLES = ['dependencies', 'optionalDependencies', 'peerDependencies'];
-const LOCAL_SPEC = /[:/]|\.(?:tgz|tar\.gz|tar)$/i;
+const RANGE_SPEC = /^(?!\s*\.)(?!.*\.(?:tgz|tar\.gz|tar)\s*$)[0-9A-Za-z^~<>=|*+. -]*$/i;
 
 const base = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 // Names match whatever their case: a case-insensitive file system reads `Package.json` as `package.json`.
@@ -234,7 +234,7 @@ function moduleEntryProblem(key: string, prev: unknown, entry: unknown): string 
     const old = isObj(prev) && isObj(prev[t]) ? prev[t] : {};
     for (const [dep, spec] of Object.entries(entry[t])) {
       if (Object.hasOwn(old, dep) && same(old[dep], spec)) continue;
-      if (typeof spec !== 'string' || LOCAL_SPEC.test(spec)) return `${t}.${dep} is not a registry spec`;
+      if (typeof spec !== 'string' || !RANGE_SPEC.test(spec)) return `${t}.${dep} is not a registry spec`;
     }
   }
   return null;

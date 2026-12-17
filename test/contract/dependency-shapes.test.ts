@@ -244,6 +244,21 @@ test('rule 3: dependency specs inside a lock entry name no URL, path or tarball,
   assert.equal(await npmLock(odd, kept), null, 'a value the base entry already had');
 });
 
+test('rule 3: a spec inside a lock entry uses only the characters of semver ranges and tags', async () => {
+  const check = (spec: string) => {
+    const head = withPackages(LOCK, (p) => {
+      p['node_modules/extra'] = { ...entry('extra', '1.0.0'), dependencies: { dep: spec } };
+    });
+    return npmLock(LOCK, head, { 'package.json': pkg() });
+  };
+  for (const spec of ['.', '..', '.evil', ' .evil', '..\\..\\vendor\\evil', '\\\\host\\share\\evil', 'evil.tgz ', '%2e%2e']) {
+    assert.match(String(await check(spec)), /dep is not a registry spec/, JSON.stringify(spec));
+  }
+  for (const spec of ['^1.2.0', '>=1 <2 || 3.x', '1.0.0 - 2.0.0', '*', '', 'latest', '~1.0.0-rc.1', '1.0.0+build.2']) {
+    assert.equal(await check(spec), null, JSON.stringify(spec));
+  }
+});
+
 test('rule 3: the package name comes from the path segments of the lock key', async () => {
   const added = pkg({ dependencies: { ...PKG.dependencies, '@evilnode_modules/leftpad': '^1.0.0' } });
   const key = 'node_modules/@evilnode_modules/leftpad';
