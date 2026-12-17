@@ -216,6 +216,34 @@ test('rule 3: the root and workspace entries change only in dependency fields eq
   assert.deepEqual(rootEntry(BUMP).dependencies, JSON.parse(BUMP).dependencies);
 });
 
+test('rule 3: dependency specs inside a lock entry name no URL, path or tarball, and are strings', async () => {
+  const head = (field: string, spec: unknown, version = '1.1.0') =>
+    lock({ 'node_modules/leftpad': entry('leftpad', version, { [field]: { dep: spec } }) }, BUMP);
+  for (const spec of ['^1.2.0', '>=1 <2 || 3.x', '*', 'latest', '1.0.0-rc.1']) {
+    for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
+      assert.equal(await npmLock(LOCK, head(field, spec)), null, `${field} ${spec}`);
+    }
+  }
+  const rejected: unknown[] = [
+    'file:../dep',
+    'git+https://x/dep.git',
+    'npm:evil@1.0.0',
+    'x/dep',
+    '../dep',
+    'dep.tgz',
+    'Dep-1.0.0.TAR.GZ',
+    'dep.Tar',
+  ];
+  for (const spec of [...rejected, { nested: '1.0.0' }, 1, null]) {
+    for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
+      assert.match(String(await npmLock(LOCK, head(field, spec))), new RegExp(`${field}\\.dep`), `${field} ${JSON.stringify(spec)}`);
+    }
+  }
+  const odd = lock({ 'node_modules/leftpad': entry('leftpad', '1.0.0', { dependencies: { dep: 'file:../dep' } }) });
+  const kept = lock({ 'node_modules/leftpad': entry('leftpad', '1.1.0', { dependencies: { dep: 'file:../dep' } }) }, BUMP);
+  assert.equal(await npmLock(odd, kept), null, 'a value the base entry already had');
+});
+
 // ---- rule 4: Cargo.lock ----
 
 test('rule 4: crates.io packages with a checksum, and a workspace member version bump, are accepted', async () => {
