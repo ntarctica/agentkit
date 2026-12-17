@@ -32,6 +32,7 @@ export interface Locked {
   ecosystem: Ecosystem;
   name: string;
   version: string;
+  digest?: string; // npm: sha512 SRI from the lockfile; cargo: Cargo.lock sha256 checksum
 }
 
 export interface CheckResult {

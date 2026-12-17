@@ -45,6 +45,19 @@ const json = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
 
 type DepMap = Record<string, string>;
 
+const REGISTRY = 'https://registry.npmjs.org';
+// Deterministic fake sha512 SRI; the fake registry serves the same value.
+const integrityOf = (name: string, version: string) => `sha512-${Buffer.from(`${name}@${version}`).toString('base64')}`;
+const tarball = (name: string, version: string) => `${REGISTRY}/${name}/-/${name.split('/').pop()}-${version}.tgz`;
+const lockEntry = (name: string, version: string) => ({ version, resolved: tarball(name, version), integrity: integrityOf(name, version) });
+
+// package.json plus a v3 lockfile with the given non-root entries, keyed by lockfile path.
+async function writeLock(dir: string, dependencies: DepMap, entries: Record<string, unknown>): Promise<void> {
+  await writeFile(join(dir, 'package.json'), json({ name: 'p', version: '1.0.0', dependencies }));
+  const packages = { '': { name: 'p', version: '1.0.0', dependencies }, ...entries };
+  await writeFile(join(dir, 'package-lock.json'), json({ name: 'p', version: '1.0.0', lockfileVersion: 3, requires: true, packages }));
+}
+
 // package.json plus a v3 lockfile whose root entry matches it. `extra` adds lockfile-only (indirect) packages.
 async function writeNpm(
   dir: string,
@@ -57,7 +70,7 @@ async function writeNpm(
   if (opts.lock === false) return;
   const packages: Record<string, unknown> = { '': { name: 'p', version: '1.0.0', ...(opts.lockRoot ?? manifest) } };
   for (const [name, version] of Object.entries({ ...versions, ...extra })) {
-    packages[`node_modules/${name}`] = { version, resolved: `https://registry.npmjs.org/${name}/-/x-${version}.tgz` };
+    packages[`node_modules/${name}`] = lockEntry(name, version);
   }
   await writeFile(join(dir, 'package-lock.json'), json({ name: 'p', version: '1.0.0', lockfileVersion: 3, requires: true, packages }));
 }
@@ -82,7 +95,9 @@ async function project(): Promise<string> {
 }
 
 // Fake OSV (POST /osv/v1/querybatch) and npm registry (GET /npm/<name>).
-async function fakeServices(cfg: { vulns?: Record<string, string[]>; times?: Record<string, string> } = {}) {
+async function fakeServices(
+  cfg: { vulns?: Record<string, string[]>; times?: Record<string, string>; integrity?: Record<string, string> } = {},
+) {
   let registryGets = 0;
   let osvQueries = 0;
   const server = createServer((req, res) => {
@@ -106,8 +121,12 @@ async function fakeServices(cfg: { vulns?: Record<string, string[]>; times?: Rec
         registryGets++;
         const name = decodeURIComponent(url.slice('/npm/'.length));
         const time: Record<string, string> = {};
-        for (const v of ['1.0.0', '1.3.0', '2.0.0']) time[v] = cfg.times?.[`${name}@${v}`] ?? '2020-01-01T00:00:00.000Z';
-        res.end(JSON.stringify({ name, time }));
+        const versions: Record<string, unknown> = {};
+        for (const v of ['1.0.0', '1.3.0', '2.0.0']) {
+          time[v] = cfg.times?.[`${name}@${v}`] ?? '2020-01-01T00:00:00.000Z';
+          versions[v] = { name, version: v, dist: { integrity: cfg.integrity?.[`${name}@${v}`] ?? integrityOf(name, v) } };
+        }
+        res.end(JSON.stringify({ name, time, versions }));
         return;
       }
       res.statusCode = 404;
@@ -276,6 +295,138 @@ test('check rejects non-registry specs except file: paths inside the repo', asyn
   const out = await deps(dir, 'check');
   assert.equal(out.status, 1);
   assert.match(out.stderr, /outside/);
+});
+
+test('check rejects a lockfile entry resolved from a host other than the npm registry', async () => {
+  const dir = await project();
+  await allow(dir, 'lodash');
+  const evil = 'https://evil.example/lodash.tgz';
+  await writeLock(dir, { lodash: '^1.0.0' }, { 'node_modules/lodash': { ...lockEntry('lodash', '1.0.0'), resolved: evil } });
+  const r = await deps(dir, 'check');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /node_modules\/lodash/);
+  assert.match(r.stderr, /evil\.example/);
+  assert.doesNotMatch(r.stdout, /deps: ok/);
+});
+
+test('check and audit use the real name of an aliased lockfile entry; package.json aliases stay rejected', async () => {
+  const dir = await project();
+  await allow(dir, 'left-pad', 'aliased');
+  const alias = { name: 'event-stream', ...lockEntry('event-stream', '1.0.0') };
+  await writeLock(
+    dir,
+    { 'left-pad': '^1.0.0' },
+    { 'node_modules/left-pad': lockEntry('left-pad', '1.0.0'), 'node_modules/aliased': alias },
+  );
+  const ok = await deps(dir, 'check');
+  assert.equal(ok.status, 0, ok.stderr);
+
+  const svc = await fakeServices({ vulns: { 'event-stream@1.0.0': ['GHSA-test-0002'] } });
+  try {
+    const r = await deps(dir, 'audit', { env: svc.env });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /event-stream@1\.0\.0: known vulnerability GHSA-test-0002/);
+    assert.doesNotMatch(r.stderr, /aliased@/);
+  } finally {
+    await svc.close();
+  }
+
+  const wrong = { ...alias, resolved: tarball('aliased', '1.0.0') };
+  await writeLock(
+    dir,
+    { 'left-pad': '^1.0.0' },
+    { 'node_modules/left-pad': lockEntry('left-pad', '1.0.0'), 'node_modules/aliased': wrong },
+  );
+  const bad = await deps(dir, 'check');
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /node_modules\/aliased/);
+
+  await writeLock(dir, { aliased: 'npm:event-stream@1.0.0' }, { 'node_modules/aliased': alias });
+  const spec = await deps(dir, 'check');
+  assert.equal(spec.status, 1);
+  assert.match(spec.stderr, /aliased \(dependencies\): "npm:event-stream@1\.0\.0" is not a registry package/);
+});
+
+test('check rejects a registry URL for a different name or version', async () => {
+  const dir = await project();
+  await allow(dir, 'lodash', '@scope/thing');
+  const entries = (resolved: string) => ({
+    'node_modules/lodash': { ...lockEntry('lodash', '1.0.0'), resolved },
+    'node_modules/@scope/thing': lockEntry('@scope/thing', '2.0.0'),
+  });
+  await writeLock(dir, { lodash: '^1.0.0', '@scope/thing': '^2.0.0' }, entries(tarball('lodash', '1.0.0')));
+  const ok = await deps(dir, 'check');
+  assert.equal(ok.status, 0, ok.stderr);
+
+  for (const resolved of [
+    tarball('lodash-evil', '1.0.0'),
+    tarball('lodash', '1.0.1'),
+    'http://registry.npmjs.org/lodash/-/lodash-1.0.0.tgz',
+  ]) {
+    await writeLock(dir, { lodash: '^1.0.0', '@scope/thing': '^2.0.0' }, entries(resolved));
+    const r = await deps(dir, 'check');
+    assert.equal(r.status, 1, resolved);
+    assert.match(r.stderr, /node_modules\/lodash/);
+  }
+});
+
+test('check requires sha512 integrity unless the entry is bundled; resolved may be absent', async () => {
+  const dir = await project();
+  await allow(dir, 'lodash');
+  const write = (entry: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    writeLock(dir, { lodash: '^1.0.0' }, { 'node_modules/lodash': entry, ...extra });
+  const { integrity: _, ...noIntegrity } = lockEntry('lodash', '1.0.0');
+
+  await write(noIntegrity);
+  const missing = await deps(dir, 'check');
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /node_modules\/lodash.*integrity/);
+
+  await write({ ...noIntegrity, integrity: 'sha1-AAAAAAAAAAAAAAAAAAAAAAAAAAA=' });
+  const sha1 = await deps(dir, 'check');
+  assert.equal(sha1.status, 1);
+  assert.match(sha1.stderr, /node_modules\/lodash.*sha1/);
+
+  await write(
+    { version: '1.0.0', integrity: integrityOf('lodash', '1.0.0') },
+    { 'node_modules/lodash/node_modules/inner': { version: '1.0.0', inBundle: true } },
+  );
+  const ok = await deps(dir, 'check');
+  assert.equal(ok.status, 0, ok.stderr);
+});
+
+test('audit fails when lockfile integrity differs from the registry, also from cache', async () => {
+  const dir = await project();
+  await allow(dir, 'left-pad');
+  await writeNpm(dir, { dependencies: { 'left-pad': '^1.3.0' } }, { 'left-pad': '1.3.0' }, { 'pad-core': '2.0.0' });
+  const svc = await fakeServices({ integrity: { 'pad-core@2.0.0': integrityOf('pad-core', 'tampered') } });
+  try {
+    const first = await deps(dir, 'audit', { env: svc.env });
+    assert.equal(first.status, 1);
+    assert.match(first.stderr, /pad-core@2\.0\.0: integrity/);
+    assert.doesNotMatch(first.stderr, /left-pad@1\.3\.0/);
+    const gets = svc.registryGets();
+    const second = await deps(dir, 'audit', { env: svc.env });
+    assert.equal(svc.registryGets(), gets, 'second run uses the cache');
+    assert.equal(second.status, 1);
+    assert.match(second.stderr, /pad-core@2\.0\.0: integrity/);
+  } finally {
+    await svc.close();
+  }
+});
+
+test('audit fails on a lockfile version absent from the registry', async () => {
+  const dir = await project();
+  await allow(dir, 'left-pad');
+  await writeNpm(dir, { dependencies: { 'left-pad': '^9.0.0' } }, { 'left-pad': '9.9.9' });
+  const svc = await fakeServices();
+  try {
+    const r = await deps(dir, 'audit', { env: svc.env });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /left-pad@9\.9\.9: not in the npm registry/);
+  } finally {
+    await svc.close();
+  }
 });
 
 // ---- guard ----

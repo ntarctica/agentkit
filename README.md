@@ -78,7 +78,7 @@ Limit: the agent can still reach your own `gh` login on the same machine. Deny r
 
 ## Dependencies
 
-`.agentkit/deps.json` (project-owned) lists approved npm packages and crates. `node .agentkit/bin/deps.ts check` rejects unlisted, non-registry and out-of-lockfile dependencies offline. `verbs/audit` adds OSV advisories, a minimum release age and yanked crates. `node .agentkit/bin/deps.ts init` seeds the allowlist from current manifests.
+`.agentkit/deps.json` (project-owned) lists approved npm packages and crates. `node .agentkit/bin/deps.ts check` rejects unlisted, non-registry and out-of-lockfile dependencies offline. It also requires every lockfile entry to come from registry.npmjs.org or crates.io under its real name, with a sha512 integrity or a checksum. `verbs/audit` adds OSV advisories, a minimum release age, yanked crates, and a comparison of lockfile integrity and checksums with the registry. `node .agentkit/bin/deps.ts init` seeds the allowlist from current manifests.
 
 ## Code shape
 
