@@ -7,6 +7,10 @@ description: Start of any non-trivial change. Turn the request into one plan (go
 
 Input: a request from the human (issue, PR description or message). Output: one plan and one approval. No implementation code in this step.
 
+## 0. Catch up
+
+Skip this step unless the human is new to this repository or their latest merged PR here is more than 90 days old, owners included. Then post a catch-up limited to the code the request touches: what changed there since their last merged PR, the decisions in `.agentkit/project.md` and the entries in `docs/hard-problems.md` that apply. It goes into the PR under "Brief and design" as a `Catch-up:` line. In an established repository, `pr-policy` requires that line from a non-owner who is new or returning.
+
 ## 1. Resolve the goal
 
 Read the request, then the code it touches. List what is ambiguous, contradictory or decided by default: edge cases, failure modes, scale, existing data, user-visible changes. Ask in one batch, with options and a recommendation. Repeat until every Done-when item is testable.

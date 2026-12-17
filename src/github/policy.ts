@@ -1,5 +1,7 @@
 // PR policy: risk tier from deterministic rules, plus the checks a PR must pass before it can merge.
 // Pure: the pr-policy command and `agentkit pr create` gather the facts and call evaluate().
+import type { ContributorFacts } from './contributor.ts';
+import { contributorRule } from './contributor.ts';
 import { matchesAny } from './glob.ts';
 
 export interface PrConfig {
@@ -49,7 +51,10 @@ export interface PolicyInput {
   reviews: PrReview[];
   botLogin: string;
   author?: string;
+  assignees?: string[];
+  bots?: string[]; // logins the API reports as type Bot (author, assignees)
   config: PrConfig;
+  contributors?: ContributorFacts; // absent: the contributor rule is not evaluated
   yoloUntil?: string | null; // AGENTKIT_YOLO_UNTIL repository variable, YYYY-MM-DD
   now?: Date;
 }
@@ -209,14 +214,14 @@ export function riskTier(input: Pick<PolicyInput, 'files' | 'labels' | 'body' | 
   return { tier: reasons.length ? 'high' : 'low', reasons };
 }
 
-// Latest review state per reviewer decides; a later CHANGES_REQUESTED or DISMISSED cancels an approval.
-function humanApproved(reviews: PrReview[], exclude: Set<string>): boolean {
+// Logins of people whose latest review state is APPROVED; a later CHANGES_REQUESTED or DISMISSED cancels an approval.
+function approvers(reviews: PrReview[]): string[] {
   const latest = new Map<string, PrReview>();
   for (const r of reviews) {
     if (r.state === 'COMMENTED' || r.state === 'PENDING') continue;
     latest.set(r.login, r);
   }
-  return [...latest.values()].some((r) => r.state === 'APPROVED' && r.type === 'User' && !exclude.has(r.login));
+  return [...latest.values()].filter((r) => r.state === 'APPROVED' && r.type === 'User').map((r) => r.login);
 }
 
 // Parses YYYY-MM-DD as a UTC calendar date; null if malformed or not a real date.
@@ -240,26 +245,32 @@ export function yoloState(until: string | null | undefined, now: Date = new Date
   return { active: true, reason: `yolo is on until ${date}` };
 }
 
-// The approved design in compact form: Goal and Alternatives lines with text, or a Trivial line with a reason.
 // A field counts when its label starts a line (optionally bulleted or bold) and its value is not a bare
 // `<placeholder>` left from the template.
+function filled(text: string, label: string): boolean {
+  return text.split('\n').some((line) => {
+    const m = new RegExp(`^\\s*(?:[-*]\\s+)?(?:\\*\\*)?${label}:(?:\\*\\*)?[ \\t]*(.*)$`).exec(line);
+    const value = m?.[1].trim() ?? '';
+    return value !== '' && !/^<[^>]*>$/.test(value);
+  });
+}
+
+// The approved design in compact form: Goal and Alternatives lines with text, or a Trivial line with a reason.
 function hasDesign(text: string): boolean {
-  const filled = (label: string) =>
-    text.split('\n').some((line) => {
-      const m = new RegExp(`^\\s*(?:[-*]\\s+)?(?:\\*\\*)?${label}:(?:\\*\\*)?[ \\t]*(.*)$`).exec(line);
-      const value = m?.[1].trim() ?? '';
-      return value !== '' && !/^<[^>]*>$/.test(value);
-    });
-  return (filled('Goal') && filled('Alternatives')) || filled('Trivial');
+  return (filled(text, 'Goal') && filled(text, 'Alternatives')) || filled(text, 'Trivial');
 }
 
 export function evaluate(input: PolicyInput): PolicyResult {
   const failures: string[] = [];
-  const { tier, reasons } = riskTier(input);
+  const risk = riskTier(input);
+  // A new or returning person raises the tier and waits for an owner whatever yolo says.
+  const newcomer = contributorRule(input);
+  const reasons = newcomer ? [...risk.reasons, newcomer.reason] : risk.reasons;
+  const tier = newcomer ? 'high' : risk.tier;
   const yolo = yoloState(input.yoloUntil, input.now);
   const protectedPaths = [...YOLO_PROTECTED, ...ALWAYS_HIGH, ...(input.config.yolo?.keep ?? [])];
   const touched = input.files.filter((f) => matchesAny(f.path, protectedPaths)).map((f) => f.path);
-  const merge: PolicyResult['merge'] = tier === 'low' || (yolo.active && touched.length === 0) ? 'auto' : 'human';
+  const merge: PolicyResult['merge'] = !newcomer && (tier === 'low' || (yolo.active && touched.length === 0)) ? 'auto' : 'human';
 
   if (!TITLE.test(input.title)) {
     failures.push(`title: expected Conventional Commits "type(scope): subject" with type one of ${COMMIT_TYPES.join(', ')}`);
@@ -272,7 +283,8 @@ export function evaluate(input: PolicyInput): PolicyResult {
     else if (!withoutComments(s.get(name) ?? '').trim()) failures.push(`description: section "## ${name}" is empty`);
   }
 
-  if (s.has('Brief and design') && !hasDesign(withoutComments(s.get('Brief and design') ?? ''))) {
+  const brief = withoutComments(s.get('Brief and design') ?? '');
+  if (s.has('Brief and design') && !hasDesign(brief)) {
     failures.push(
       'description: "## Brief and design" needs the approved design (Goal:, Design:, Alternatives:, Risks:) or "Trivial: <reason>"',
     );
@@ -298,9 +310,13 @@ export function evaluate(input: PolicyInput): PolicyResult {
     }
   }
 
-  if (merge === 'human') {
+  const approved = approvers(input.reviews);
+  if (newcomer) {
+    if (!filled(brief, 'Catch-up')) failures.push(newcomer.catchUpFailure);
+    if (!approved.some(newcomer.canApprove)) failures.push(newcomer.approvalFailure);
+  } else if (merge === 'human') {
     const exclude = new Set([input.botLogin, input.author ?? ''].filter(Boolean));
-    if (!humanApproved(input.reviews, exclude)) {
+    if (!approved.some((login) => !exclude.has(login))) {
       const why = yolo.active ? ` (${yolo.reason}, but protected paths changed: ${touched.slice(0, 5).join(', ')})` : '';
       failures.push(`high risk: needs an approving review from a person before merge${why}`);
     }

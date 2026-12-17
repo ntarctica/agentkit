@@ -67,6 +67,8 @@ async function fakeGitHub(pr: Json, files: Json[], opts: { statusCode?: number }
       if (r.path === `/repos/${OWNER_REPO}/pulls/5/files`) return send(200, files);
       if (r.path === `/repos/${OWNER_REPO}/pulls/5/reviews`) return send(200, []);
       if (r.method === 'POST' && r.path === `/repos/${OWNER_REPO}/statuses/${HEAD}`) return send(opts.statusCode ?? 201, {});
+      // Contributor history: no merged PRs, so the repository is not established and the contributor rule is off.
+      if (r.method === 'GET' && r.path === '/search/issues') return send(200, { total_count: 0, incomplete_results: false, items: [] });
       if (r.path === '/graphql') return send(200, { data: {} });
       send(404, { message: `not found: ${r.method} ${r.path}` });
     });

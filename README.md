@@ -66,6 +66,14 @@ Code owners are what make high risk enforceable. A PR runs the CI workflow from 
 
 `agentkit yolo 7d` (or `agentkit yolo 2026-12-06`) lets high-risk PRs merge themselves when checks pass, until the end of that day (UTC, at most 30 days ahead). PRs that touch protected paths still wait for you. `agentkit yolo` shows the state; `agentkit yolo off` ends it. The command sets the repository variable `AGENTKIT_YOLO_UNTIL` with your `gh` login; `pr-policy` reads it and enables auto-merge. Add project-specific paths that must stay gated to `"yolo": {"keep": [...]}` in `.agentkit/pr.json`. Open PRs pick up a change on their next `pr-policy` run.
 
+### New and returning contributors
+
+In a repository with 50 or more merged PRs, `pr-policy` checks who the PR is for: its author, or for a bot PR its assignees. `agentkit pr create` assigns the person whose `gh` login it runs under; if that fails it warns and the contributor is unknown. A person is new with fewer than 3 merged PRs in the repository (authored, or bot PRs assigned to them) and returning when their latest merged PR is more than 90 days old. For a new, returning or unknown contributor who is not an owner, the PR is high risk, yolo does not apply, it needs an approval from an owner other than the contributor, and "Brief and design" needs a `Catch-up:` line. Owners are the user logins in `owners` in `.agentkit/pr.json`. When it names none, a personal repository's owner is the owner. When it names only teams, or none in a repository owned by an organization, an approval from any person other than the contributor counts, because the workflow token cannot read team membership; while the contributor is unknown, no approval counts. List users in `owners` to require their approval. If GitHub search cannot be read or reports incomplete results, the `pr-policy` status is an error. `pr create` sets `risk:high` only from the diff; the contributor rule decides whether it enables auto-merge.
+
+The assignee catches mistakes, not deliberate misuse: the agent could assign someone else.
+
+Bot PRs merged before this rule have no assignee. A person who ships only through the bot counts as new until three PRs assigned to them have merged. Assigning their earlier merged bot PRs to them fixes this.
+
 Limit: the agent can still reach your own `gh` login on the same machine. Deny rules stop accidental approvals and merges, not deliberate misuse. Full separation needs an agent environment without your token.
 
 ## Dependencies
