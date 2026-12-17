@@ -38,7 +38,14 @@ test('in agentkit itself, yolo cannot merge changes to the code that runs pr-pol
     '.agentkit/pr.json': '{ "risk": { "high": ["src/github/**"] } }\n',
   });
   const cfg = await loadConfig(dir);
-  for (const path of ['src/github/policy.ts', 'src/arch/glob.ts', 'src/cli.ts', 'bin/agentkit.js', 'package.json', 'kit/ci/agentkit.yml']) {
+  for (const path of [
+    'src/github/policy.ts',
+    'src/github/glob.ts',
+    'src/cli.ts',
+    'bin/agentkit.js',
+    'package.json',
+    'kit/ci/agentkit.yml',
+  ]) {
     assert.equal(run(cfg, path).merge, 'human', path);
   }
   assert.equal(run(cfg, 'test/x.test.ts').merge, 'auto');

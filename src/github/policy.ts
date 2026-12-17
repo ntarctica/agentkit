@@ -1,6 +1,6 @@
 // PR policy: risk tier from deterministic rules, plus the checks a PR must pass before it can merge.
 // Pure: the pr-policy command and `agentkit pr create` gather the facts and call evaluate().
-import { matchesAny } from '../arch/glob.ts';
+import { matchesAny } from './glob.ts';
 
 export interface PrConfig {
   bot?: { slug: string; userId?: number };
