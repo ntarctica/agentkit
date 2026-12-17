@@ -45,15 +45,15 @@
     ".github/CODEOWNERS": "0218eb370e0b11002c9cde46d3e929086c4f91b8bffb7f1adfa82ddfd874cf14",
     ".github/ISSUE_TEMPLATE/brief.md": "8e1ca5a41aff64d35096a6aafed28b9cd1a46bc3595e3587daa5702389e006eb",
     ".github/pull_request_template.md": "28b0a84888d329d8fcab6540128df35528fa3f61ecbd6eda19557b45615192ea",
-    ".github/workflows/agentkit-full.yml": "a753d601240d031323e78bae76a4f997e16602d92b82047fd6c7c6288de4313a",
-    ".github/workflows/agentkit-policy.yml": "308ced7274f3cb67129e3f1af8cdbda4269e288a12bee06d621864a499568e7b",
-    ".github/workflows/agentkit.yml": "aa141bf15c2352224dbe86385d57ef1dbe7ab8152420255c3ffad749e350ef86",
+    ".github/workflows/agentkit-full.yml": "2ff2e8fa90a30e54ae4ecd7a937bc5e4771f531422cc7feffeb6a74c8892a24a",
+    ".github/workflows/agentkit-policy.yml": "b35e33c71c3669e5524c1619ce97a73574ae7646b310bce5abdd19d1b3c4e293",
+    ".github/workflows/agentkit.yml": "eecd4e6ffeaff22112c7454d7b281d0b3fed327cfd194f0058c53d43023d555b",
     ".vale.ini": "b546da9ecd32124697dbfa674b843d1dd4d691d0de5af0438ca0dbaaf6bd11f6",
     "AGENTS.md": "e45a7f2bc932234f9722606ac0cd4bab92d3ab3208edbe7bf525a8ea89131cb7",
     "CLAUDE.md": "f4acff56e031ba867bfd276b145789dea2a24255f184d78fa8f6a43c64cfdf48"
   },
   "kit": {
-    "sha": "095e1b6fe713a712ccab34c69e7f6481cf7717bb",
+    "sha": "29a4d4d95a8e6a4cc5bef73622444d015b0841a1",
     "version": "0.1.0"
   }
 }
