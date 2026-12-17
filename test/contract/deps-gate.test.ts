@@ -1,9 +1,9 @@
 // Boundary suite for holes in the offline dependency gate (`deps.ts check`) and the guard.
 import assert from 'node:assert/strict';
-import { rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { bash, commitAll, decide, deps, json, project, put, writeCargo, writeNpm } from './deps-fake.ts';
+import { bash, commitAll, decide, deps, json, project, put, run, writeCargo, writeNpm } from './deps-fake.ts';
 
 test('a tarball file name is a local file spec: check and the guard reject it', async () => {
   const dir = await project();
@@ -270,4 +270,52 @@ test('a link entry must target a declared workspace or local package of the same
     false,
     /vendor\/node_modules\/demo-dep: node_modules outside the root, a workspace or a declared local package/,
   );
+});
+
+test('check rejects a manifest or lockfile that is a symbolic link', async () => {
+  for (const rel of ['package.json', 'package-lock.json', 'Cargo.toml', 'Cargo.lock', 'packages/w/package.json']) {
+    const dir = await project();
+    await put(dir, 'package.json', json({ name: 'p', version: '1.0.0', workspaces: ['packages/*'] }));
+    await put(dir, 'packages/w/package.json', json({ name: 'w', version: '1.0.0' }));
+    await put(
+      dir,
+      'package-lock.json',
+      json({
+        name: 'p',
+        lockfileVersion: 3,
+        packages: {
+          '': { name: 'p', version: '1.0.0', workspaces: ['packages/*'] },
+          'packages/w': { name: 'w', version: '1.0.0' },
+          'node_modules/w': { resolved: 'packages/w', link: true },
+        },
+      }),
+    );
+    if (rel.startsWith('Cargo')) await writeCargo(dir, {}, {});
+    assert.equal((await deps(dir, 'check')).status, 0, `${rel}: regular files pass`);
+    const real = join(dir, 'elsewhere', rel.replaceAll('/', '-'));
+    await mkdir(dirname(real), { recursive: true });
+    await rename(join(dir, rel), real);
+    await symlink(real, join(dir, rel));
+    const r = await deps(dir, 'check');
+    assert.equal(r.status, 1, rel);
+    assert.match(r.stderr, new RegExp(`${rel.replace(/[./]/g, (c) => `\\${c}`)}: is a symbolic link`), rel);
+  }
+});
+
+test('nested manifest coverage runs without a root manifest, in check and the hooks', async () => {
+  const dir = await project();
+  await put(dir, 'tools/x/package.json', json({ name: 'x', dependencies: { 'left-pad': '^1.3.0' } }));
+  commitAll(dir);
+  const r = await deps(dir, 'check');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /tools\/x\/package\.json: not covered by the root lockfile/);
+  await writeFile(join(dir, 'verbs/fmt'), '#!/bin/sh\nexit 0\n');
+  await writeFile(join(dir, 'verbs/check'), '#!/bin/sh\nexit 0\n');
+  const commit = await run(join(dir, '.githooks/pre-commit'), [], { cwd: dir, env: { CLAUDE_PROJECT_DIR: dir } });
+  assert.equal(commit.status, 1, commit.stderr);
+  assert.match(commit.stderr, /tools\/x\/package\.json/);
+  const ci = await readFile(join(dir, '.github/workflows/agentkit.yml'), 'utf8');
+  const step = ci.slice(ci.indexOf('- name: dependency policy'), ci.indexOf('- name: code shape'));
+  assert.doesNotMatch(step, /-f package\.json/, 'the CI check does not wait for a root manifest');
+  assert.match(step, /node \.agentkit\/bin\/deps\.ts check/);
 });

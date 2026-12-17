@@ -10,7 +10,7 @@ import { baseFile, baseRev, changedDependencyFiles } from './base.ts';
 import * as cargo from './cargo.ts';
 import type { CheckResult, Locked } from './common.ts';
 import { key, loadConfig, NetworkError, POLICY } from './common.ts';
-import { uncovered } from './coverage.ts';
+import { symlinks, uncovered } from './coverage.ts';
 import { CratesApi, indexEntries } from './crates.ts';
 import type { State } from './facts.ts';
 import { FactStore, nameKey, pins, suggest } from './facts.ts';
@@ -35,10 +35,9 @@ function stable(v: unknown): string {
 
 export function check(root: string): CheckResult {
   const results = [npmlock.check(root), cargo.check(root)];
-  const manifest = results.some((r) => r.manifest);
-  let errors = results.flatMap((r) => r.errors);
-  if (manifest) errors = [...errors, ...uncovered(root)];
-  return { errors, manifest };
+  // Coverage and symbolic links are checked whether or not the root has a manifest.
+  const errors = [...symlinks(root), ...results.flatMap((r) => r.errors), ...uncovered(root)];
+  return { errors, manifest: results.some((r) => r.manifest) || errors.length > 0 };
 }
 
 export function report(result: CheckResult): number {

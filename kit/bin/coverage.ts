@@ -1,9 +1,10 @@
 // Managed by agentkit. Do not edit.
+// Also: manifests and lockfiles that are symbolic links (symlinks below).
 // A tracked package.json or Cargo.toml that declares dependencies but is neither the root nor covered by the
 // root lockfile (npm workspaces and local packages; Cargo workspace members and in-repo path dependencies) is
 // never audited. Test fixtures and node_modules are skipped; outside a git repository nothing is checked.
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { lstatSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import * as cargo from './cargo.ts';
 import { readJson } from './common.ts';
@@ -14,10 +15,11 @@ import { workspaces } from './npmlock.ts';
 import { parseToml } from './toml.ts';
 
 const SKIP = new Set(['node_modules', 'test', 'tests', 'fixtures', '__fixtures__']);
+const MANIFESTS = ['package.json', 'package-lock.json', 'npm-shrinkwrap.json', 'Cargo.toml', 'Cargo.lock'];
 
 function tracked(root: string): string[] | null {
   try {
-    const out = execFileSync('git', ['ls-files', '-z', '--cached', '--', '*package.json', '*Cargo.toml'], {
+    const out = execFileSync('git', ['ls-files', '-z', '--cached', '--', ...MANIFESTS.map((m) => `*${m}`)], {
       cwd: root,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
@@ -81,4 +83,27 @@ export function uncovered(root: string): string[] {
     if (declares(root, rel)) errors.push(`${rel}: not covered by the root lockfile; add it to the workspace`);
   }
   return errors;
+}
+
+// A manifest or lockfile must be a regular file: a symbolic link can point outside the repository or make
+// the file the tools read differ from the one git tracks and reviewers see.
+export function symlinks(root: string): string[] {
+  const rels = new Set<string>(MANIFESTS);
+  for (const f of tracked(root) ?? []) if (MANIFESTS.includes(f.split('/').pop() ?? '')) rels.add(f);
+  try {
+    for (const d of npmCovered(root)) if (d) rels.add(`${d}/package.json`);
+    for (const d of cargoCovered(resolve(root))) if (d) rels.add(`${d}/Cargo.toml`);
+  } catch {
+    // unparseable manifests are reported by check itself
+  }
+  const out: string[] = [];
+  for (const rel of [...rels].sort()) {
+    try {
+      if (lstatSync(join(root, rel)).isSymbolicLink())
+        out.push(`${rel}: is a symbolic link; manifests and lockfiles must be regular files`);
+    } catch {
+      // absent
+    }
+  }
+  return out;
 }
