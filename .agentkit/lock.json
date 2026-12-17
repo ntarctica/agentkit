@@ -7,7 +7,7 @@
     ".agentkit/bin/deps.ts": "30a3a130fa7e418a7f05d7108f07c634ecc491cc830331f8497e1541b7a430a9",
     ".agentkit/bin/guard.ts": "e1827627fa46ee427ea7d1fb3d0c65d0e84afb8cc6d15d98d9d3fba191ad2b05",
     ".agentkit/bin/npm.ts": "c67532238fdf69efd50b41a23b3845a8270f447f94808e278b9c2852ad73fbbc",
-    ".agentkit/bin/npmlock.ts": "a58040faaf642f97801c77bec5d7e236c13b441c85c47a01dcbaa9f51cbb67fe",
+    ".agentkit/bin/npmlock.ts": "544fe05bc95c471c32cc442da51b2cbbc7c2b5b8a2231164bbbd0dc66ac18dff",
     ".agentkit/bin/package.json": "5a065fe7d8eab2a582f428e11c2ea63aaf70607a54f69cfd5c711b5c53d91b32",
     ".agentkit/bin/shape.ts": "ddf7c408bb5b52be17d96374cf2ea7fbc0f7cc2833ab9566d11e13bd97eba455",
     ".agentkit/bin/toml.ts": "8bbc12255df4f99ec34e037a5bd0d2cc4d12538a018a35c88137494fd3bcbc3e",

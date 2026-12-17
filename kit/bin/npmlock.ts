@@ -75,7 +75,17 @@ type Lockfile = { packages?: Record<string, LockEntry & Manifest> };
 
 // Fixed, not configurable: AGENTKIT_NPM_REGISTRY redirects audit lookups, never what a lockfile may resolve to.
 const REGISTRY = 'https://registry.npmjs.org';
-const VALID_NAME = /^(@[^/@\s.][^/@\s]*\/)?[^/@\s.][^/@\s]*$/;
+// npm's URL-safe name set. A name becomes a URL path; `\` or a `.`/`..` segment would make the URL and the
+// name that OSV and the registry are asked about disagree.
+const NAME = /^(?:@([A-Za-z0-9._~-]+)\/)?([A-Za-z0-9._~-]+)$/;
+const validName = (name: string) => {
+  const m = NAME.exec(name);
+  return m !== null && [m[1], m[2]].every((seg) => seg !== '.' && seg !== '..');
+};
+// semver.org 2.0.0, strict: no leading zeros, no `v` prefix.
+const NUM = '(?:0|[1-9]\\d*)';
+const PRE = `(?:${NUM}|\\d*[A-Za-z-][0-9A-Za-z-]*)`;
+const SEMVER = new RegExp(`^${NUM}\\.${NUM}\\.${NUM}(?:-${PRE}(?:\\.${PRE})*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$`);
 
 export const tarballUrl = (name: string, version: string) =>
   `${REGISTRY}/${name}/-/${name.slice(name.lastIndexOf('/') + 1)}-${version}.tgz`;
@@ -99,8 +109,9 @@ const isLocal = (e: LockEntry) => e.resolved?.startsWith('file:') === true;
 
 function entryErrors(root: string, { key, name, entry: e }: { key: string; name: string; entry: LockEntry }): string[] {
   const where = `package-lock.json ${key}`;
-  if (!VALID_NAME.test(name)) return [`${where}: invalid package name "${name}"`];
+  if (!validName(name)) return [`${where}: invalid package name ${JSON.stringify(name)}`];
   if (!e.version) return [`${where} (${name}): no version`];
+  if (!SEMVER.test(e.version)) return [`${where} (${name}): version ${JSON.stringify(e.version)} is not strict semver`];
   const errors: string[] = [];
   const id = `${name}@${e.version}`;
   if (e.resolved !== undefined) {

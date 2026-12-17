@@ -496,6 +496,26 @@ test('f2: check verifies lockfile entries of a workspaces-only root and requires
   assert.equal(none.status, 0, none.stderr);
 });
 
+test('f3: check rejects names outside the URL-safe set and versions that are not strict semver', async () => {
+  const dir = await project();
+  const cases: Array<[Record<string, unknown>, RegExp]> = [
+    [{ name: 'lodash\\..\\evil', version: '1.0.0', resolved: tarball('lodash\\..\\evil', '1.0.0') }, /invalid package name/],
+    [{ name: '@scope/..', version: '1.0.0', resolved: tarball('@scope/..', '1.0.0') }, /invalid package name/],
+    [{ name: 'lo dash', version: '1.0.0', resolved: tarball('lo dash', '1.0.0') }, /invalid package name/],
+    [{ name: 'x', version: '1.0.0/../../lodash/-/lodash-1.0.0', resolved: tarball('x', '1.0.0/../../lodash/-/lodash-1.0.0') }, /version/],
+    [{ name: 'x', version: '01.0.0', resolved: tarball('x', '01.0.0') }, /version/],
+  ];
+  for (const [entry, re] of cases) {
+    await writeLock(dir, {}, { 'node_modules/x': { integrity: integrityOf('x', '1.0.0'), ...entry } });
+    const r = await deps(dir, 'check');
+    assert.equal(r.status, 1, JSON.stringify(entry));
+    assert.match(r.stderr, re, JSON.stringify(entry));
+  }
+  await writeLock(dir, {}, { 'node_modules/@s/x.y_z~': lockEntry('@s/x.y_z~', '1.0.0-rc.1+b.2') });
+  const ok = await deps(dir, 'check');
+  assert.equal(ok.status, 0, ok.stderr);
+});
+
 // ---- guard ----
 
 test('guard denies installing a package that is not allowlisted and allows it once listed', async () => {
