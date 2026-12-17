@@ -140,8 +140,12 @@ export async function osvVulns(pkgs: Locked[]): Promise<Map<string, string[]>> {
   return out;
 }
 
-// Publish-time cache: name@version -> ISO time. Publish times never change, so entries never expire.
+// Registry caches: name@version -> immutable value (publish time, integrity), so entries never expire.
+// Under CI they are neither read nor written: a committed cache must not feed the gate.
+const inCi = () => Boolean(process.env.CI);
+
 export function readCache(root: string, file: string): Record<string, string> {
+  if (inCi()) return {};
   try {
     return readJson<Record<string, string>>(join(root, STATE_REL, file), root) ?? {};
   } catch {
@@ -150,6 +154,7 @@ export function readCache(root: string, file: string): Record<string, string> {
 }
 
 export function writeCache(root: string, file: string, cache: Record<string, string>): void {
+  if (inCi()) return;
   writeJson(join(root, STATE_REL, file), cache, false);
 }
 

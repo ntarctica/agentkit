@@ -631,6 +631,37 @@ test('f9: a package absent from the registry is a finding; bundled entries skip 
   }
 });
 
+test('f11: audit ignores the publish-time and integrity caches when CI is set', async () => {
+  const dir = await project();
+  await allow(dir, 'left-pad');
+  const forged = integrityOf('pad-core', 'tampered');
+  await writeLock(
+    dir,
+    { 'left-pad': '^1.3.0' },
+    {
+      'node_modules/left-pad': lockEntry('left-pad', '1.3.0'),
+      'node_modules/pad-core': { ...lockEntry('pad-core', '2.0.0'), integrity: forged },
+    },
+  );
+  const old = '2020-01-01T00:00:00.000Z';
+  await mkdir(join(dir, '.agentkit/.state'), { recursive: true });
+  await writeFile(join(dir, '.agentkit/.state/npm-times.json'), json({ 'left-pad@1.3.0': old, 'pad-core@2.0.0': old }));
+  await writeFile(
+    join(dir, '.agentkit/.state/npm-integrity.json'),
+    json({ 'left-pad@1.3.0': integrityOf('left-pad', '1.3.0'), 'pad-core@2.0.0': forged }),
+  );
+  const svc = await fakeServices();
+  try {
+    const local = await deps(dir, 'audit', { env: svc.env });
+    assert.equal(local.status, 0, 'outside CI the cache is trusted');
+    const ci = await deps(dir, 'audit', { env: { ...svc.env, CI: 'true' } });
+    assert.equal(ci.status, 1);
+    assert.match(ci.stderr, /pad-core@2\.0\.0: integrity/);
+  } finally {
+    await svc.close();
+  }
+});
+
 // ---- guard ----
 
 test('guard denies installing a package that is not allowlisted and allows it once listed', async () => {
