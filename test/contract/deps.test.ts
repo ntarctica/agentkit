@@ -599,6 +599,38 @@ test('f7: check rejects a link entry whose target is outside the repository', as
   assert.match(r.stderr, /node_modules\/x.*outside the repository/);
 });
 
+test('f9: a package absent from the registry is a finding; bundled entries skip the registry but not OSV', async () => {
+  const dir = await project();
+  await allow(dir, 'left-pad');
+  const entries = {
+    'node_modules/left-pad': lockEntry('left-pad', '1.3.0'),
+    'node_modules/left-pad/node_modules/inner': { version: '1.0.0', inBundle: true },
+  };
+  await writeLock(dir, { 'left-pad': '^1.3.0' }, entries);
+  const svc = await fakeServices({ absent: ['ghost', 'inner'] });
+  try {
+    const ok = await deps(dir, 'audit', { env: svc.env });
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.ok(!svc.requested.includes('inner'), 'bundled entries are not looked up in the registry');
+
+    await writeLock(dir, { 'left-pad': '^1.3.0' }, { ...entries, 'node_modules/ghost': lockEntry('ghost', '1.0.0') });
+    const r = await deps(dir, 'audit', { env: svc.env });
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /ghost@1\.0\.0: not in the npm registry/);
+  } finally {
+    await svc.close();
+  }
+  const vuln = await fakeServices({ absent: ['inner'], vulns: { 'inner@1.0.0': ['GHSA-test-0003'] } });
+  try {
+    await writeLock(dir, { 'left-pad': '^1.3.0' }, entries);
+    const r = await deps(dir, 'audit', { env: vuln.env });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /inner@1\.0\.0: known vulnerability GHSA-test-0003/);
+  } finally {
+    await vuln.close();
+  }
+});
+
 // ---- guard ----
 
 test('guard denies installing a package that is not allowlisted and allows it once listed', async () => {

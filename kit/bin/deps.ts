@@ -108,13 +108,15 @@ async function audit(root: string, now = Date.now()): Promise<number> {
         if (e.yanked && !excepted('yanked', p)) findings.push(`${label}: yanked from crates.io`);
         if (e.cksum !== p.digest) findings.push(`${label}: checksum ${p.digest} in Cargo.lock does not match crates.io ${e.cksum}`);
       }
+    } else if (p.bundled) {
+      continue; // shipped inside its parent's tarball: no registry entry of its own to compare or date
     } else {
       const want = npmInfo.integrity.get(id);
       if (want === undefined && !npmInfo.times.has(id)) {
         findings.push(`${label}: not in the npm registry`);
         continue;
       }
-      if (p.digest === undefined && !p.bundled) findings.push(`${label}: no sha512 integrity in package-lock.json`);
+      if (p.digest === undefined) findings.push(`${label}: no sha512 integrity in package-lock.json`);
       if (want === undefined) findings.push(`${label}: registry has no sha512 integrity`);
       else if (p.digest !== undefined && p.digest !== want)
         findings.push(`${label}: integrity ${p.digest} does not match registry ${want}`);
