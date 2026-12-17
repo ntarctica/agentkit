@@ -69,7 +69,6 @@ const NPM_INSTALL = new Set([
 ]);
 const UPDATE = new Set(['update', 'up', 'upgrade', 'udpate']);
 const GLOBAL_FLAGS = new Set(['-g', '--global', '--location=global']);
-const LOCK_ONLY = new Set(['--package-lock-only', '--lockfile-only', '--mode=update-lockfile']);
 const FROZEN = new Set(['--frozen-lockfile', '--immutable', '--ci']);
 // Flags that take the next word as their value.
 const VALUE_FLAGS = new Set(['-w', '--workspace', '--prefix', '-C', '--dir', '--filter', '--cwd', '--tag', '--save-prefix']);
@@ -99,8 +98,21 @@ function positionals(args: string[]): string[] {
 }
 
 // Lock-only with scripts ignored: the lockfile changes, nothing runs, and the audit sees it before `npm ci`.
-const safe = (args: string[]) =>
-  args.some((a) => LOCK_ONLY.has(a)) && (args.includes('--ignore-scripts') || args.includes('--mode=update-lockfile'));
+// A boolean npm flag after all its spellings: --x and --x=true set it, --x=false and --no-x clear it; the last wins.
+function flag(args: string[], name: string): boolean {
+  let on = false;
+  for (const a of args) {
+    if (a === `--${name}` || a === `--${name}=true`) on = true;
+    else if (a === `--${name}=false` || a === `--no-${name}`) on = false;
+  }
+  return on;
+}
+
+const safe = (args: string[]) => {
+  const updateLockfile = args.includes('--mode=update-lockfile');
+  const lockOnly = flag(args, 'package-lock-only') || flag(args, 'lockfile-only') || updateLockfile;
+  return lockOnly && (flag(args, 'ignore-scripts') || updateLockfile);
+};
 
 // `changes`: the command rewrites the lockfile even without package arguments (update, add).
 function installVerdict(args: string[], lock: LockView, changes: boolean): Verdict {

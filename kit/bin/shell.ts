@@ -49,7 +49,7 @@ function readWord(src: string, start: number): { text: string; end: number; quot
 interface Heredoc {
   delim: string;
   strip: boolean; // <<- removes leading tabs
-  owner: string[];
+  pipeline: string[][]; // the pipeline of the command that owns it, filled in until the pipeline ends
 }
 
 export function commands(src: string): string[][] {
@@ -58,7 +58,10 @@ export function commands(src: string): string[][] {
   let word = '';
   let inWord = false;
   let heredocs: Heredoc[] = [];
-  const strings: Array<{ text: string; owner: string[] }> = [];
+  const strings: Array<{ text: string; pipeline: string[][] }> = [];
+  // Commands joined by single pipes. A heredoc fed to any command of a pipeline that contains a shell can
+  // reach that shell (cat <<EOF | sh), so its body is read as commands.
+  let pipeline: string[][] = [];
   const endWord = () => {
     if (inWord) words.push(word);
     word = '';
@@ -66,8 +69,15 @@ export function commands(src: string): string[][] {
   };
   const endCmd = () => {
     endWord();
-    if (words.length) out.push(words);
+    if (words.length) {
+      out.push(words);
+      pipeline.push(words);
+    }
     words = [];
+  };
+  const endPipeline = () => {
+    endCmd();
+    pipeline = [];
   };
   for (let i = 0; i < src.length; i++) {
     const c = src[i];
@@ -94,10 +104,11 @@ export function commands(src: string): string[][] {
       }
       const target = readWord(src, i);
       i = target.end - 1;
-      if (op === '<<' || op === '<<-') heredocs.push({ delim: target.text, strip: op === '<<-', owner: words });
-      else if (op === '<<<') strings.push({ text: target.text, owner: words });
+      if (op === '<<' || op === '<<-') heredocs.push({ delim: target.text, strip: op === '<<-', pipeline });
+      else if (op === '<<<') strings.push({ text: target.text, pipeline });
     } else if (c === '\n') {
       endCmd();
+      pipeline = []; // a heredoc keeps its own reference to the pipeline that just ended
       for (const h of heredocs) {
         const body: string[] = [];
         let j = i + 1;
@@ -111,12 +122,16 @@ export function commands(src: string): string[][] {
           }
           body.push(h.strip ? line.replace(/^\t+/, '') : line);
         }
-        if (readsShell(h.owner)) out.push(...commands(body.join('\n')));
+        if (h.pipeline.some(readsShell)) out.push(...commands(body.join('\n')));
         i = j - 1;
       }
       heredocs = [];
-    } else if (c === ';' || c === '&' || c === '|' || c === '(' || c === ')' || c === '`') {
-      endCmd();
+    } else if (c === '|' && src[i + 1] !== '|') {
+      endCmd(); // the pipeline continues
+      if (src[i + 1] === '&') i++;
+    } else if (c === '|' || c === ';' || c === '&' || c === '(' || c === ')' || c === '`') {
+      if (c === '|') i++; // ||
+      endPipeline();
     } else if (c === ' ' || c === '\t') {
       endWord();
     } else if (c === '\\' && src[i + 1] === '\n') {
@@ -127,6 +142,6 @@ export function commands(src: string): string[][] {
     }
   }
   endCmd();
-  for (const s of strings) if (readsShell(s.owner)) out.push(...commands(s.text));
+  for (const s of strings) if (s.pipeline.some(readsShell)) out.push(...commands(s.text));
   return out;
 }
