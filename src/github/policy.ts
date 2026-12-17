@@ -3,7 +3,7 @@
 import type { ContributorFacts } from './contributor.ts';
 import { contributorRule } from './contributor.ts';
 import type { DepChange } from './depchange.ts';
-import { ROOT_LOCKFILES } from './depchange.ts';
+import { isManifest, ROOT_LOCKFILES } from './depchange.ts';
 import { matchesAny } from './glob.ts';
 
 export interface PrConfig {
@@ -237,8 +237,9 @@ export function parseReviewRecord(body: string): { record: ReviewRecord | null; 
 }
 
 // Risk tier from the diff, labels and review record. Labels can raise the tier; risk:low is ignored.
-// A dependency-only change (`deps`) exempts its manifests and root lockfiles, except ALWAYS_HIGH and yolo.keep
-// paths, which include agentkit's own manifest and lockfile when it runs on itself.
+// Manifests at any depth are high risk. A dependency-only change (`deps`) exempts its manifests and root
+// lockfiles, except ALWAYS_HIGH, YOLO_PROTECTED and yolo.keep paths; yolo.keep includes agentkit's own manifest
+// and lockfile when it runs on itself.
 export function riskTier(input: Pick<PolicyInput, 'files' | 'labels' | 'body' | 'config' | 'deps'>): {
   tier: 'low' | 'high';
   reasons: string[];
@@ -246,9 +247,10 @@ export function riskTier(input: Pick<PolicyInput, 'files' | 'labels' | 'body' | 
   const { files, labels, config, deps } = input;
   const reasons: string[] = [];
   const high = [...config.risk.high, ...ALWAYS_HIGH];
-  const never = [...ALWAYS_HIGH, ...(config.yolo?.keep ?? [])];
+  const never = [...ALWAYS_HIGH, ...YOLO_PROTECTED, ...(config.yolo?.keep ?? [])];
   const exempt = new Set((deps?.exempt ?? []).filter((p) => !protects(p, never)));
-  const risky = files.filter((f) => !exempt.has(f.path) && protects(f.path, high)).map((f) => f.path);
+  // A manifest at any depth, test fixtures included, is high risk unless the dependency check exempts it.
+  const risky = files.filter((f) => !exempt.has(f.path) && (protects(f.path, high) || isManifest(f.path))).map((f) => f.path);
   if (risky.length)
     reasons.push(`high-risk paths: ${risky.slice(0, 5).join(', ')}${risky.length > 5 ? ` and ${risky.length - 5} more` : ''}`);
   const counted = files.filter((f) => !(exempt.has(f.path) && ROOT_LOCKFILES.includes(f.path)));

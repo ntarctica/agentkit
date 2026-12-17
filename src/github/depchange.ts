@@ -55,7 +55,7 @@ export type Reader = (path: string, side: Side) => Promise<string>;
 type Obj = Record<string, unknown>;
 
 const base = (path: string) => path.slice(path.lastIndexOf('/') + 1);
-const isManifest = (path: string) => base(path) === 'package.json' || base(path) === 'Cargo.toml';
+export const isManifest = (path: string) => base(path) === 'package.json' || base(path) === 'Cargo.toml';
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 function equal(a: unknown, b: unknown): boolean {
@@ -216,11 +216,54 @@ function cargoLockProblem(before: string, after: string): string | null {
   return null;
 }
 
+// Workspace globs as the audit expands them: `*` and `?` within one path segment.
+const segment = (glob: string) =>
+  new RegExp(
+    `^${glob
+      .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+      .replace(/\*/g, '[^/]*')
+      .replace(/\?/g, '[^/]')}$`,
+  );
+const segments = (p: string) => p.split('/').filter((s) => s && s !== '.');
+function dirMatches(dir: string, glob: string): boolean {
+  const d = segments(dir);
+  const g = segments(glob);
+  return d.length === g.length && g.every((seg, i) => segment(seg).test(d[i]));
+}
+const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+
+// The audit reads a nested manifest only as a workspace member of the root manifest at head.
+async function workspaceProblem(path: string, read: Reader): Promise<string | null> {
+  const dir = path.slice(0, path.lastIndexOf('/'));
+  const npm = base(path) === 'package.json';
+  const root = npm ? 'package.json' : 'Cargo.toml';
+  let listed: boolean;
+  try {
+    if (npm) {
+      const ws = parseJson(await read(root, 'head')).workspaces;
+      const globs = strings(isObj(ws) ? ws.packages : ws);
+      const negated = globs.filter((g) => g.startsWith('!')).map((g) => g.slice(1));
+      listed = globs.some((g) => !g.startsWith('!') && dirMatches(dir, g)) && !negated.some((g) => dirMatches(dir, g));
+    } else {
+      const doc = parseCargo(await read(root, 'head'));
+      const ws = isObj(doc.workspace) ? doc.workspace : {};
+      const excluded = strings(ws.exclude).some((e) => segments(e).join('/') === segments(dir).join('/'));
+      listed = strings(ws.members).some((m) => dirMatches(dir, m)) && !excluded;
+    }
+  } catch (e) {
+    return `root ${root} workspace unreadable (${(e as Error).message})`;
+  }
+  return listed ? null : `${dir} is not a workspace member of the root ${root}`;
+}
+
 async function fileProblem(f: PrFile, read: Reader): Promise<string | null> {
   try {
     const [before, after] = [await read(f.path, 'base'), await read(f.path, 'head')];
     try {
-      if (isManifest(f.path)) return manifestProblem(f.path, before, after);
+      if (isManifest(f.path)) {
+        const problem = manifestProblem(f.path, before, after);
+        return problem || !f.path.includes('/') ? problem : await workspaceProblem(f.path, read);
+      }
       return f.path === 'Cargo.lock' ? cargoLockProblem(before, after) : npmLockProblem(before, after);
     } catch (e) {
       return `does not parse: ${(e as Error).message}`;

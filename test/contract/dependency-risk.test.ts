@@ -12,6 +12,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { DEFAULT_CONFIG } from '../../src/github/policy.ts';
 import { PKG_ROOT } from '../../src/paths.ts';
 import { tmpProject } from '../core/helpers.ts';
 
@@ -56,13 +57,8 @@ No blocking findings.
 <!-- agentkit-review {"version":1,"base":"aaa","head":"bbb","findings":[]} -->
 `;
 
-const HIGH = ['package.json', '**/package.json', 'package-lock.json', 'Cargo.toml', '**/Cargo.toml', 'Cargo.lock', '.github/**'];
-const config = (over: Json = {}): Json => ({
-  bot: { slug: SLUG },
-  risk: { high: HIGH, maxLowLines: 400, maxLowFiles: 25 },
-  ui: [],
-  ...over,
-});
+// The default risk rules: root manifests and lockfiles only. Nested manifests are high risk by code, not config.
+const config = (over: Json = {}): Json => ({ bot: { slug: SLUG }, risk: DEFAULT_CONFIG.risk, ui: [], ...over });
 
 const PKG = {
   name: 'shop',
@@ -228,6 +224,29 @@ test('deps: a file or symlink named like a protected directory is protected like
   assert.equal(plain.merge, 'auto', 'a path that only shares a name below the root is not protected');
 });
 
+test('deps: a manifest at any depth is high risk whatever risk.high lists, unless exempt', async () => {
+  const { evaluate } = await policy();
+  const empty = config({ risk: { high: [], maxLowLines: 400, maxLowFiles: 25 } });
+  for (const path of ['package.json', 'web/package.json', 'Cargo.toml', 'crates/a/Cargo.toml', 'test/fixtures/app/package.json']) {
+    const files = [{ path, additions: 1, deletions: 0, status: 'modified' }];
+    const r = evaluate(input({ config: empty, files }));
+    assert.equal(r.tier, 'high', `${path}: ${r.reasons.join('; ')}`);
+    const ok = evaluate(input({ config: empty, files, deps: { exempt: [path], reason: EXEMPT } }));
+    assert.equal(ok.tier, 'low', `${path}: ${ok.reasons.join('; ')}`);
+  }
+});
+
+test('deps: YOLO_PROTECTED paths are never exempt', async () => {
+  const { evaluate } = await policy();
+  const files = [{ path: 'verbs/package.json', additions: 1, deletions: 0, status: 'modified' }];
+  const r = evaluate(input({ files, deps: { exempt: ['verbs/package.json'], reason: EXEMPT } }));
+  assert.equal(r.tier, 'high', r.reasons.join('; '));
+  assert.ok(
+    r.reasons.some((x: string) => /high-risk paths: verbs\/package\.json/.test(x)),
+    r.reasons.join('; '),
+  );
+});
+
 test('deps: npm registry specs are semver versions, ranges and dist-tags; a tarball name is not', async () => {
   const { manifestProblem } = await import('../../src/github/depchange.ts');
   const spec = (s: string) => manifestProblem('package.json', pkg(), pkg({ dependencies: { leftpad: s, express: '^4.18.0' } }));
@@ -357,11 +376,12 @@ interface Change {
 
 interface Opts {
   blobs?: boolean; // the git blobs API answers; default true
+  unchanged?: Record<string, string>; // files at both commits that the PR does not change
 }
 
 // The PR's files and their content at the merge base and head. Content left out is a 404, like GitHub.
 function pullRoutes(changes: Change[], opts: Opts = {}) {
-  const at: Record<string, Record<string, string>> = { [MERGE_BASE]: {}, [HEAD_SHA]: {} };
+  const at: Record<string, Record<string, string>> = { [MERGE_BASE]: { ...opts.unchanged }, [HEAD_SHA]: { ...opts.unchanged } };
   for (const c of changes) {
     if (c.base !== undefined) at[MERGE_BASE][c.previous ?? c.path] = c.base;
     if (c.head !== undefined) at[HEAD_SHA][c.path] = c.head;
@@ -708,6 +728,62 @@ test('pr-policy: a nested manifest that is not dependency-only keeps every manif
   const x = await runPolicy([...npmBump(), { path: 'web/package.json', base: pkg(), head: pkg({ engines: { node: '>=20' } }) }]);
   highRisk(x);
   assert.match(x.summary, /engines/);
+});
+
+test('pr-policy: a nested package.json is exempt only when the root workspaces list its directory at head', async () => {
+  const bump = (path: string): Change => ({
+    path,
+    base: pkg({ name: 'web' }),
+    head: pkg({ name: 'web', dependencies: { leftpad: '^1.1.0', express: '^4.18.0' } }),
+  });
+  const root = (workspaces: unknown) => ({ 'package.json': pkg({ workspaces }) });
+  const listed: Array<[string, unknown]> = [
+    ['web/package.json', ['web']],
+    ['web/package.json', ['./web/']],
+    ['packages/a/package.json', ['packages/*']],
+    ['packages/a1/package.json', ['packages/a?']],
+    ['web/package.json', { packages: ['web'] }],
+  ];
+  for (const [path, workspaces] of listed) lowRisk(await runPolicy([bump(path)], undefined, { unchanged: root(workspaces) }));
+  const unlisted: Array<[string, unknown]> = [
+    ['web/package.json', ['packages/*']],
+    ['packages/a/b/package.json', ['packages/*']],
+    ['web/package.json', undefined],
+    ['web/package.json', 'web'],
+  ];
+  for (const [path, workspaces] of unlisted) {
+    const x = await runPolicy([bump(path)], undefined, { unchanged: root(workspaces) });
+    highRisk(x);
+    assert.match(x.summary, /workspace/, `${path} ${JSON.stringify(workspaces)}`);
+  }
+  highRisk(await runPolicy([bump('web/package.json')]));
+});
+
+test('pr-policy: a nested Cargo.toml is exempt only when the root workspace members list it and exclude does not', async () => {
+  const member = `[package]\nname = "a"\nversion = "0.1.0"\n\n[dependencies]\nserde = "1.0.100"\n`;
+  const change: Change = { path: 'crates/a/Cargo.toml', base: member, head: member.replace('1.0.100', '1.0.200') };
+  const root = (ws: string) => ({ 'Cargo.toml': `[workspace]\n${ws}\n` });
+  lowRisk(await runPolicy([change], undefined, { unchanged: root('members = ["crates/*"]') }));
+  lowRisk(await runPolicy([change], undefined, { unchanged: root('members = ["crates/a"]') }));
+  for (const ws of ['members = ["crates/*"]\nexclude = ["crates/a"]', 'members = ["tools/*"]', '']) {
+    const x = await runPolicy([change], undefined, { unchanged: root(ws) });
+    highRisk(x);
+    assert.match(x.summary, /workspace/, ws);
+  }
+});
+
+test('pr-policy: under the default rules a nested manifest that is not dependency-only is high risk', async () => {
+  for (const path of ['tools/package.json', 'test/fixtures/app/package.json']) {
+    const x = await runPolicy([{ path, base: pkg(), head: pkg({ scripts: { postinstall: 'x' } }) }], undefined, {
+      unchanged: { 'package.json': pkg({ workspaces: ['tools', 'test/fixtures/app'] }) },
+    });
+    highRisk(x);
+    assert.match(x.summary, new RegExp(`high-risk paths: ${path.replace(/[./]/g, '\\$&')}`));
+  }
+  for (const status of ['added', 'removed']) {
+    const x = await runPolicy([{ path: 'tools/package.json', status, base: pkg(), head: pkg() }]);
+    highRisk(x);
+  }
 });
 
 // ---- pr status and pr create ----
