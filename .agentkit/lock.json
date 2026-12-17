@@ -3,7 +3,7 @@
   "files": {
     ".agentkit/.gitignore": "298f44c0ef2808da229bb7253e7b213bc7b80b15ba530141bda45d41ff6433d9",
     ".agentkit/bin/cargo.ts": "68c74675cd0663b192c14da2d302ea8d49721039117b387059586589264861ee",
-    ".agentkit/bin/common.ts": "e8dc837f7ad4ecc93b2d816f328ed1dd0325748a43e0c6c3e715124eb729cdc4",
+    ".agentkit/bin/common.ts": "ef60e0d1bbfb18716b9c3d02ca5f1acafe60d6e66746c9057e1fae2befd8471a",
     ".agentkit/bin/deps.ts": "d32ae9cb6fd3ca701e4e8cf87363908be66b70bf9379afd46358074fb5944e14",
     ".agentkit/bin/guard.ts": "e1827627fa46ee427ea7d1fb3d0c65d0e84afb8cc6d15d98d9d3fba191ad2b05",
     ".agentkit/bin/npm.ts": "c67532238fdf69efd50b41a23b3845a8270f447f94808e278b9c2852ad73fbbc",
