@@ -19,3 +19,11 @@
 /.tool-versions @ntarctica
 /.config/mise.toml @ntarctica
 /.config/mise/** @ntarctica
+/.npmrc @ntarctica
+**/.npmrc @ntarctica
+/.cargo/** @ntarctica
+**/.cargo/** @ntarctica
+/npm-shrinkwrap.json @ntarctica
+**/npm-shrinkwrap.json @ntarctica
+/*/**/package-lock.json @ntarctica
+/*/**/Cargo.lock @ntarctica

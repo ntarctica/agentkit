@@ -42,18 +42,18 @@
     ".githooks/commit-msg": "08f66ff3c8cdf6300c7883270c7e97589b75a5259846de467c672173eaf6bd86",
     ".githooks/pre-commit": "062700086c611d599a1a44199b1ef3678784e0301921d60a95b2f800aa7aa2ec",
     ".githooks/pre-push": "0f746f1f34d522f690b4e673f632cf676f47c53349302962b75ede9236af0c7b",
-    ".github/CODEOWNERS": "0218eb370e0b11002c9cde46d3e929086c4f91b8bffb7f1adfa82ddfd874cf14",
+    ".github/CODEOWNERS": "33e4f3723abc77030d3e03e0b5c6627ea347a4784aba4bf9c5e22417e5a50b58",
     ".github/ISSUE_TEMPLATE/brief.md": "8e1ca5a41aff64d35096a6aafed28b9cd1a46bc3595e3587daa5702389e006eb",
     ".github/pull_request_template.md": "28b0a84888d329d8fcab6540128df35528fa3f61ecbd6eda19557b45615192ea",
-    ".github/workflows/agentkit-full.yml": "8f1fd70ed8b6f9037464b142d3a642de17548b64c919a891107b466688162268",
-    ".github/workflows/agentkit-policy.yml": "4aa5b3f99a86a5a1ceb89ff9328f4610590252608e9b56f44d8acfde7d1d67a6",
-    ".github/workflows/agentkit.yml": "09ed31af853ae6d7f967fbcc2a25b5e21ba6eaaf4be441086c8029e023881faf",
+    ".github/workflows/agentkit-full.yml": "599d8b0adb8c46c8d37171aa2269500c8ad443cfb2edfdf82e3e0ce54456d818",
+    ".github/workflows/agentkit-policy.yml": "45f0d13c5adc9e431eab950a7efdd29d17c1e28e7ab84251dc0838a49414e28f",
+    ".github/workflows/agentkit.yml": "6fbaf2e4843adc9c64c565a0946942e72c87ac10c2490673e64fc7f50f1d30c1",
     ".vale.ini": "b546da9ecd32124697dbfa674b843d1dd4d691d0de5af0438ca0dbaaf6bd11f6",
-    "AGENTS.md": "5c0fdd5fd6d380d4f65fbe0e448a1c1b7dd464e4de73a3f82f4f9bbed221c661",
+    "AGENTS.md": "3a64447fc25b15b610caafb1eaee904201365234442e5238df61a95a2d6c8220",
     "CLAUDE.md": "f4acff56e031ba867bfd276b145789dea2a24255f184d78fa8f6a43c64cfdf48"
   },
   "kit": {
-    "sha": "899e729148b8d49ad4b2e77365642047cf0de530",
+    "sha": "bb83d1e439a78c14ef168b4e840512e56aa18a56",
     "version": "0.1.0"
   }
 }
