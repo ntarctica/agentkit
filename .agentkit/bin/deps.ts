@@ -1,8 +1,10 @@
 // Managed by agentkit. Do not edit.
 // Dependency policy for npm and Cargo projects. Run with node (type stripping), no dependencies.
 //   init   write .agentkit/deps.json from package.json and Cargo.toml; add a missing cargo section
-//   check  offline: manifest deps are allowlisted, registry-only, and present in the lockfile
+//   check  offline: manifest deps are allowlisted, registry-only, and present in the lockfile;
+//          lockfile entries resolve to the official registry and carry a sha512 integrity or checksum
 //   audit  check + known vulnerabilities (OSV) + minimum release age + yanked crates
+//          + lockfile integrity and checksums match the registry
 //   guard  Claude Code PreToolUse hook: deny installs, package runs and manifest edits outside the allowlist
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -12,6 +14,7 @@ import type { CheckResult, DepsConfig, Exception, Locked } from './common.ts';
 import { CONFIG_REL, DAY_MS, key, loadConfig, NetworkError, osvVulns, POLICY, writeJson } from './common.ts';
 import { guard } from './guard.ts';
 import * as npm from './npm.ts';
+import * as npmlock from './npmlock.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -39,7 +42,7 @@ function init(root: string): number {
 
 function check(root: string): CheckResult {
   const cfg = loadConfig(root);
-  const results = [npm.check(root, cfg), cargo.check(root, cfg)];
+  const results = [npmlock.check(root, cfg), cargo.check(root, cfg)];
   return { errors: results.flatMap((r) => r.errors), manifest: results.some((r) => r.manifest) };
 }
 
@@ -61,7 +64,7 @@ async function audit(root: string, now = Date.now()): Promise<number> {
   const checked = check(root);
   if (!checked.manifest || checked.errors.length) return report(checked);
   const cfg = loadConfig(root) as DepsConfig;
-  const npmPkgs = existsSync(join(root, 'package.json')) ? npm.locked(root) : [];
+  const npmPkgs = existsSync(join(root, 'package.json')) ? npmlock.locked(root) : [];
   const cargoPkgs = existsSync(join(root, 'Cargo.toml')) ? cargo.locked(root) : [];
   const pkgs = [...npmPkgs, ...cargoPkgs].sort((a, b) => key(a).localeCompare(key(b)));
 
@@ -77,15 +80,15 @@ async function audit(root: string, now = Date.now()): Promise<number> {
     );
 
   let vulns: Map<string, string[]>;
-  let npmTimes = new Map<string, string>();
+  let npmInfo: npmlock.RegistryInfo = { times: new Map(), integrity: new Map() };
   let crateTimes = new Map<string, string>();
-  let yanked = new Map<string, boolean>();
+  let index = new Map<string, cargo.IndexEntry>();
   try {
     vulns = await osvVulns(pkgs);
-    if (npmPkgs.length) npmTimes = await npm.publishTimes(root, npmPkgs);
+    if (npmPkgs.length) npmInfo = await npmlock.registryInfo(root, npmPkgs);
     if (cargoPkgs.length) {
       crateTimes = await cargo.publishTimes(root, cargoPkgs);
-      yanked = await cargo.yanked(cargoPkgs);
+      index = await cargo.indexEntries(cargoPkgs);
     }
   } catch (e) {
     if (!(e instanceof NetworkError)) throw e;
@@ -99,11 +102,26 @@ async function audit(root: string, now = Date.now()): Promise<number> {
     const label = p.ecosystem === 'cargo' ? `${id} (crate)` : id;
     for (const v of vulns.get(key(p)) ?? []) if (!excepted('vuln', p, v)) findings.push(`${label}: known vulnerability ${v}`);
     if (p.ecosystem === 'cargo') {
-      const y = yanked.get(id);
-      if (y === undefined) findings.push(`${label}: not in the crates.io index`);
-      else if (y && !excepted('yanked', p)) findings.push(`${label}: yanked from crates.io`);
+      const e = index.get(id);
+      if (e === undefined) findings.push(`${label}: not in the crates.io index`);
+      else {
+        if (e.yanked && !excepted('yanked', p)) findings.push(`${label}: yanked from crates.io`);
+        if (e.cksum !== p.digest) findings.push(`${label}: checksum ${p.digest} in Cargo.lock does not match crates.io ${e.cksum}`);
+      }
+    } else if (p.bundled) {
+      continue; // shipped inside its parent's tarball: no registry entry of its own to compare or date
+    } else {
+      const want = npmInfo.integrity.get(id);
+      if (want === undefined && !npmInfo.times.has(id)) {
+        findings.push(`${label}: not in the npm registry`);
+        continue;
+      }
+      if (p.digest === undefined) findings.push(`${label}: no sha512 integrity in package-lock.json`);
+      if (want === undefined) findings.push(`${label}: registry has no sha512 integrity`);
+      else if (p.digest !== undefined && p.digest !== want)
+        findings.push(`${label}: integrity ${p.digest} does not match registry ${want}`);
     }
-    const t = (p.ecosystem === 'cargo' ? crateTimes : npmTimes).get(id);
+    const t = (p.ecosystem === 'cargo' ? crateTimes : npmInfo.times).get(id);
     if (t === undefined) {
       findings.push(`${label}: no publish time in registry`);
       continue;

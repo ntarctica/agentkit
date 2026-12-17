@@ -1,9 +1,8 @@
 // Managed by agentkit. Do not edit.
-// npm: package.json / package-lock.json checks, lockfile packages, publish times, shell verdicts.
+// npm: package.json specs and shell verdicts. Lockfile checks and registry lookups are in npmlock.ts.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import type { CheckResult, DepsConfig, Locked } from './common.ts';
-import { CONFIG_REL, fetchJson, inside, pool, readCache, readJson, writeCache } from './common.ts';
+import { CONFIG_REL, inside, readJson } from './common.ts';
 
 export const FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'] as const;
 type DepMap = Record<string, string>;
@@ -28,70 +27,6 @@ export const isRegistrySpec = (spec: string) => !/[:/]/.test(spec) && !/^[.~]/.t
 
 export function seed(root: string): string[] {
   return names(readJson<Manifest>(join(root, 'package.json'), root) ?? {});
-}
-
-export function check(root: string, cfg: DepsConfig | null): CheckResult {
-  const pkg = readJson<Manifest>(join(root, 'package.json'), root);
-  if (pkg === null) return { errors: [], manifest: false };
-  if (cfg === null) {
-    return { errors: [`${CONFIG_REL} missing; run \`node .agentkit/bin/deps.ts init\` and commit it`], manifest: true };
-  }
-  const errors: string[] = [];
-  const allow = new Set(cfg.npm.allow);
-  for (const f of FIELDS) {
-    for (const [name, spec] of Object.entries(pkg[f] ?? {})) {
-      if (!allow.has(name)) errors.push(`${name} (${f}) is not in ${CONFIG_REL} npm.allow`);
-      if (!specAllowed(root, spec)) errors.push(`${name} (${f}): "${spec}" is not a registry package`);
-    }
-  }
-
-  if (names(pkg).length > 0) {
-    const lock = readJson<{ packages?: Record<string, Manifest> }>(join(root, 'package-lock.json'), root);
-    if (lock === null) {
-      errors.push('package-lock.json missing; run `npm install` and commit it');
-    } else if (!lock.packages?.['']) {
-      errors.push('package-lock.json: lockfileVersion 2 or 3 required; run `npm install` with npm 7 or later');
-    } else {
-      const lockRoot = lock.packages[''];
-      const stale = new Set<string>();
-      for (const f of FIELDS) {
-        const a = pkg[f] ?? {};
-        const b = lockRoot[f] ?? {};
-        for (const n of new Set([...Object.keys(a), ...Object.keys(b)])) if (a[n] !== b[n]) stale.add(n);
-      }
-      if (stale.size) errors.push(`package-lock.json out of sync with package.json: ${[...stale].sort().join(', ')}; run \`npm install\``);
-    }
-  }
-  return { errors, manifest: true };
-}
-
-export function locked(root: string): Locked[] {
-  const lock = readJson<{ packages?: Record<string, { version?: string; link?: boolean; resolved?: string }> }>(
-    join(root, 'package-lock.json'),
-    root,
-  );
-  const seen = new Map<string, Locked>();
-  for (const [k, entry] of Object.entries(lock?.packages ?? {})) {
-    const i = k.lastIndexOf('node_modules/');
-    if (i < 0 || entry.link || !entry.version) continue;
-    if (entry.resolved && !/^https?:/.test(entry.resolved)) continue;
-    const name = k.slice(i + 'node_modules/'.length);
-    seen.set(`${name}@${entry.version}`, { ecosystem: 'npm', name, version: entry.version });
-  }
-  return [...seen.values()];
-}
-
-// name@version -> ISO publish time, from the registry's package document.
-export async function publishTimes(root: string, pkgs: Locked[]): Promise<Map<string, string>> {
-  const base = (process.env.AGENTKIT_NPM_REGISTRY ?? 'https://registry.npmjs.org').replace(/\/$/, '');
-  const cache = readCache(root, 'npm-times.json');
-  const missing = [...new Set(pkgs.filter((p) => !cache[`${p.name}@${p.version}`]).map((p) => p.name))];
-  await pool(missing, 8, async (name) => {
-    const doc = (await fetchJson(`${base}/${name.replace('/', '%2f')}`)) as { time?: Record<string, string> };
-    for (const [v, t] of Object.entries(doc.time ?? {})) if (v !== 'created' && v !== 'modified') cache[`${name}@${v}`] = t;
-  });
-  if (missing.length) writeCache(root, 'npm-times.json', cache);
-  return new Map(Object.entries(cache));
 }
 
 // ---- shell verdicts ----
