@@ -23,13 +23,31 @@ export function workspaces(root: string, pkg: RootManifest): Array<{ dir: string
   return out;
 }
 
-// Registry dependency names declared by the root manifest and its workspaces, in any dependency field.
+// Registry packages declared directly, by real name: every dependency field of the root manifest, its
+// workspaces and the local packages they declare with file: or link: directories. A declaration whose lock
+// entry is a link or a local file: entry (both validated by check) is a sibling or local package and is
+// skipped; whatever else it resolves to is installed from the registry, whatever spec declared it.
 export function declared(root: string): string[] {
   const pkg = readJson<RootManifest>(join(root, 'package.json'), root);
   if (pkg === null) return [];
+  const packages = readJson<Lockfile>(join(root, 'package-lock.json'), root)?.packages ?? {};
+  const manifests = [{ dir: '', manifest: pkg as Manifest }, ...workspaces(root, pkg)];
+  const all = [...manifests];
+  for (const dir of localDirs(root, manifests).keys()) {
+    if (all.some((m) => m.dir === dir)) continue;
+    const m = readJson<Manifest>(join(root, dir, 'package.json'), root);
+    if (m !== null) all.push({ dir, manifest: m });
+  }
   const out = new Set<string>();
-  for (const { manifest } of [{ dir: '', manifest: pkg as Manifest }, ...workspaces(root, pkg)]) {
-    for (const f of FIELDS) for (const [n, spec] of Object.entries(manifest[f] ?? {})) if (isRegistrySpec(String(spec))) out.add(n);
+  for (const { dir, manifest } of all) {
+    for (const f of FIELDS) {
+      for (const dep of Object.keys(manifest[f] ?? {})) {
+        const own = `${dir ? `${dir}/` : ''}${NM}${dep}`;
+        const e = packages[own] ?? packages[`${NM}${dep}`];
+        if (e === undefined || e.link || isLocal(e)) continue;
+        out.add(e.name ?? dep);
+      }
+    }
   }
   return [...out].sort();
 }

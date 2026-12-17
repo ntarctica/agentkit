@@ -234,9 +234,14 @@ export function lockedText(text: string | null): Locked[] | null {
   }
 }
 
-// Registry crates declared directly in any manifest of the workspace, by real name.
+// Registry crates declared directly in any manifest Cargo.lock covers (workspace members and in-repo path
+// dependencies, transitively), by real name.
 export function declared(root: string): string[] {
-  return seed(root);
+  const out = new Set<string>();
+  for (const m of localManifests(root)) {
+    for (const d of depsOf(root, dirname(m), parseFile(root, m))) if (d.source === 'registry') out.add(d.name);
+  }
+  return [...out].sort();
 }
 
 // ---- shell verdicts ----
