@@ -90,8 +90,10 @@ const SEMVER = new RegExp(`^${NUM}\\.${NUM}\\.${NUM}(?:-${PRE}(?:\\.${PRE})*)?(?
 export const tarballUrl = (name: string, version: string) =>
   `${REGISTRY}/${name}/-/${name.slice(name.lastIndexOf('/') + 1)}-${version}.tgz`;
 
-// The sha512 token of a Subresource Integrity string, if any.
-export const sha512 = (sri: string | undefined) => sri?.split(/\s+/).find((t) => t.startsWith('sha512-'));
+// The integrity string when it is exactly one sha512 token with a 64-byte digest. npm accepts a match on any
+// listed hash, so a second token (sha1, or another sha512) would let a forged tarball through.
+const SHA512 = /^sha512-[A-Za-z0-9+/]{86}==$/;
+export const sha512 = (sri: string | undefined) => (sri !== undefined && SHA512.test(sri) ? sri : undefined);
 
 // Installed entries: everything under node_modules/ except links. The root and workspace directories have no
 // node_modules/ in their key. An aliased entry (npm:real@range) carries the real package name in `name`.
@@ -124,7 +126,7 @@ function entryErrors(root: string, { key, name, entry: e }: { key: string; name:
   }
   if (!isLocal(e) && !e.inBundle) {
     if (!e.integrity) errors.push(`${where} (${id}): no integrity; run \`npm install\``);
-    else if (!sha512(e.integrity)) errors.push(`${where} (${id}): integrity "${e.integrity}" has no sha512 (legacy sha1 only)`);
+    else if (!sha512(e.integrity)) errors.push(`${where} (${id}): integrity "${e.integrity}" is not exactly one sha512 digest`);
   }
   return errors;
 }
