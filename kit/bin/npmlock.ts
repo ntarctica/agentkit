@@ -5,7 +5,7 @@ import { join, posix, relative, sep } from 'node:path';
 import type { CheckResult, Locked } from './common.ts';
 import { expand, inside, readJson } from './common.ts';
 import type { Manifest } from './npm.ts';
-import { FIELDS, isRegistrySpec, names, specAllowed } from './npm.ts';
+import { FIELDS, isRegistrySpec, names, specAllowed, TARBALL } from './npm.ts';
 
 export type RootManifest = Manifest & { workspaces?: string[] | { packages?: string[] } };
 
@@ -89,6 +89,7 @@ export function check(root: string): CheckResult {
     for (const e of lockEntries(lock)) errors.push(...entryErrors(root, e));
     errors.push(...swapped(lock.packages, [{ dir: '', manifest: pkg }, ...members]));
     errors.push(...undeclaredFiles(lock.packages, [{ dir: '', manifest: pkg }, ...members]));
+    errors.push(...linkErrors(root, lock.packages, [{ dir: '', manifest: pkg }, ...members]));
     for (const [key, e] of Object.entries(lock.packages)) {
       if (e.link && (typeof e.resolved !== 'string' || !inside(root, e.resolved))) {
         errors.push(`package-lock.json ${key}: link target ${JSON.stringify(e.resolved)} is outside the repository`);
@@ -206,6 +207,53 @@ function swapped(packages: Record<string, LockEntry>, manifests: Array<{ dir: st
 }
 
 const isLocal = (e: LockEntry) => e.resolved?.startsWith('file:') === true;
+
+// Directories whose packages may be linked or own a node_modules: declared workspaces, and local packages
+// that a root or workspace manifest declares with a file: or link: spec to a directory. Value: package name.
+function localDirs(root: string, manifests: Array<{ dir: string; manifest: Manifest }>): Map<string, string | undefined> {
+  const out = new Map<string, string | undefined>();
+  for (const { dir, manifest } of manifests.slice(1)) out.set(dir, (manifest as { name?: string }).name);
+  for (const { dir, manifest } of manifests) {
+    for (const f of FILE_DEP_FIELDS) {
+      for (const spec of Object.values(manifest[f] ?? {})) {
+        const m = /^(?:file|link):(.*)$/.exec(String(spec));
+        if (m === null || TARBALL.test(String(spec))) continue;
+        const target = repoPath(posix.join(dir || '.', m[1]));
+        if (!inside(root, target)) continue;
+        const pkg = readJson<{ name?: string }>(join(root, target, 'package.json'), root);
+        out.set(target, pkg?.name);
+      }
+    }
+  }
+  return out;
+}
+
+// npm reads a link entry's resolved as a path, so a URL-looking value can normalise into committed code. A link
+// must target exactly a declared local directory, under that package's name. node_modules may sit only under the
+// root, a workspace or a declared local package.
+function linkErrors(root: string, packages: Record<string, LockEntry>, manifests: Array<{ dir: string; manifest: Manifest }>): string[] {
+  const dirs = localDirs(root, manifests);
+  const errors: string[] = [];
+  for (const [key, e] of Object.entries(packages)) {
+    if (key.includes(NM)) {
+      const prefix = key.slice(0, key.indexOf(NM));
+      if (prefix !== '' && !(prefix.endsWith('/') && dirs.has(prefix.slice(0, -1)))) {
+        errors.push(`package-lock.json ${key}: node_modules outside the root, a workspace or a declared local package`);
+        continue;
+      }
+    }
+    if (!e.link) continue;
+    const target = typeof e.resolved === 'string' ? repoPath(e.resolved) : '';
+    if (typeof e.resolved !== 'string' || !dirs.has(target)) {
+      errors.push(`package-lock.json ${key}: link target ${JSON.stringify(e.resolved)} is not a declared workspace or local package`);
+      continue;
+    }
+    const want = dirs.get(target);
+    const name = installName(key);
+    if (name !== want) errors.push(`package-lock.json ${key}: link name ${name} is not the package name ${want ?? '(none)'}`);
+  }
+  return errors;
+}
 
 const FILE_DEP_FIELDS = ['dependencies', 'optionalDependencies', 'devDependencies', 'peerDependencies'] as const;
 const repoPath = (p: string) => posix.normalize(p.replace(/\\/g, '/')).replace(/^\.\//, '');
