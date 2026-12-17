@@ -1,6 +1,6 @@
 ---
 name: Intent brief
-about: Input to the brief workflow for a non-trivial change.
+about: Input to the plan workflow for a non-trivial change.
 ---
 
 ## Goal

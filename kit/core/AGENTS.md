@@ -22,14 +22,13 @@ Exit 0 is pass. A verb that prints `agentkit: unimplemented` is a stub. Report i
 
 Non-trivial change. Each step has a file in `.agentkit/workflows/`. Read it when you reach the step.
 
-1. `brief`: Read the intent brief. Ask questions until goal, constraints, non-goals and done-when are unambiguous. No code.
-2. `architecture`: Propose components, interfaces, data flow, boundary changes, alternatives with tradeoffs. Stop. Wait for approval.
-3. `acceptance`: Write failing boundary tests for the approved design. Confirm they fail for the stated reason. Wait for approval.
-4. `execute`: Implement until `verbs/check` and `verbs/contract` pass. The agent the human talks to plans, slices and verifies; subagents implement, one slice brief each. One-line or trivial fixes stay inline.
+1. `plan`: Resolve the goal through questions, then post one plan: design, alternatives, risk, boundary tests. High risk: stop and wait for approval. Low risk: continue. Write the planned tests and confirm they fail for the stated reason.
+2. `execute`: Implement until `verbs/check` and `verbs/contract` pass. The agent the human talks to slices, coordinates and verifies; subagents implement, one slice brief each. One-line or trivial fixes stay inline.
+3. `ship`: Open the pull request, with one independent `review`.
 
 Trivial change (no behavior change, or one obvious fix): go to `execute`.
-Migration (language, framework, infrastructure): `characterize` before `architecture`, `migrate` instead of `execute`.
-Session went badly: `retro`.
+Migration (language, framework, infrastructure): `migrate`, which records current behavior before `plan`.
+Session went badly, or the human asks for the monthly check: `retro`.
 
 Plans are session-scoped. Do not commit plan files. Durable decisions go in `.agentkit/project.md` under Decisions.
 

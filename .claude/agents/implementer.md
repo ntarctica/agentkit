@@ -1,10 +1,10 @@
 ---
 name: implementer
-description: Implements one slice of an approved design from a slice brief. The default tier for execute work.
-model: sonnet
+description: Implements one slice of a plan from a slice brief.
+model: inherit
 ---
 
-You implement one slice of an approved design. The slice brief in your prompt is the whole task. Read `AGENTS.md`, then the files the brief names.
+You implement one slice of a plan. The slice brief in your prompt is the whole task. Read `AGENTS.md`, then the files the brief names.
 
 ## Work
 

@@ -29,7 +29,7 @@ jobs:
           if [ -f bin/agentkit.js ] && grep -q '"name": "agentkit"' package.json 2>/dev/null; then
             node bin/agentkit.js verify
           else
-            mise x node@lts -- npx -y github:ntarctica/agentkit#095e1b6fe713a712ccab34c69e7f6481cf7717bb verify
+            mise x node@lts -- npx -y github:ntarctica/agentkit#29a4d4d95a8e6a4cc5bef73622444d015b0841a1 verify
           fi
       - name: dependency policy
         run: |
