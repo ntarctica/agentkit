@@ -74,7 +74,7 @@ async function fakeUpstreams() {
       );
       return;
     }
-    if (/^\/npm\/.+\/-\/.+\.tgz$/.test(url)) {
+    if (url.startsWith('/npm/') && url.includes('/-/') && url.endsWith('.tgz')) {
       res.end('TGZ');
       return;
     }
