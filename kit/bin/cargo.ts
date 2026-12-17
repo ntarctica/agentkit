@@ -107,6 +107,15 @@ export function allDeps(root: string): Array<CargoDep & { manifest: string }> {
 
 // Package names of workspace members and of path dependencies inside the repository, followed transitively.
 function localCrates(root: string): Set<string> {
+  return local(root).names;
+}
+
+// Manifests Cargo.lock covers: the workspace and path dependencies inside the repository, transitively.
+export function localManifests(root: string): string[] {
+  return [...local(root).seen];
+}
+
+function local(root: string): { names: Set<string>; seen: Set<string> } {
   const names = new Set<string>();
   const queue = manifests(root);
   const seen = new Set<string>();
@@ -119,7 +128,7 @@ function localCrates(root: string): Set<string> {
       if (d.source === 'path' && !d.outside) queue.push(join(resolve(dirname(m), d.detail), 'Cargo.toml'));
     }
   }
-  return names;
+  return { names, seen };
 }
 
 export function seed(root: string): string[] {

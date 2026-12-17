@@ -1,8 +1,9 @@
 // Boundary suite for holes in the offline dependency gate (`deps.ts check`) and the guard.
 import assert from 'node:assert/strict';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { bash, decide, deps, json, project, put, writeNpm } from './deps-fake.ts';
+import { bash, commitAll, decide, deps, json, project, put, writeCargo, writeNpm } from './deps-fake.ts';
 
 test('a tarball file name is a local file spec: check and the guard reject it', async () => {
   const dir = await project();
@@ -100,4 +101,80 @@ test('a [__proto__] table in a workspace member does not hide a git dependency',
   const r = await deps(dir, 'check');
   assert.equal(r.status, 1, r.stdout);
   assert.match(r.stderr, /rand \(crates\/a\/Cargo\.toml dependencies\): git source/);
+});
+
+test('a tracked nested manifest with dependencies outside the workspace fails check', async () => {
+  const dir = await project();
+  await writeNpm(dir, {}, {});
+  const manifest = json({ name: 'x', dependencies: { 'left-pad': '^1.3.0' } });
+  await put(dir, 'tools/x/package.json', manifest);
+  const untracked = await deps(dir, 'check');
+  assert.equal(untracked.status, 0, `untracked manifests are not checked: ${untracked.stderr}`);
+
+  commitAll(dir);
+  const r = await deps(dir, 'check');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /tools\/x\/package\.json: not covered by the root lockfile; add it to the workspace/);
+
+  await rm(join(dir, 'tools'), { recursive: true });
+  for (const rel of [
+    'test/a/package.json',
+    'tests/b/package.json',
+    'x/fixtures/c/package.json',
+    'x/__fixtures__/d/package.json',
+    'node_modules/e/package.json',
+    'docs/package.json',
+  ]) {
+    await put(dir, rel, rel === 'docs/package.json' ? json({ name: 'docs', scripts: {} }) : manifest);
+  }
+  commitAll(dir);
+  const skipped = await deps(dir, 'check');
+  assert.equal(skipped.status, 0, skipped.stderr);
+
+  await put(dir, 'package.json', json({ name: 'p', version: '1.0.0', workspaces: ['tools/*'] }));
+  await put(dir, 'tools/x/package.json', manifest);
+  await put(
+    dir,
+    'package-lock.json',
+    json({
+      name: 'p',
+      lockfileVersion: 3,
+      packages: {
+        '': { name: 'p', version: '1.0.0', workspaces: ['tools/*'] },
+        'tools/x': { name: 'x', dependencies: { 'left-pad': '^1.3.0' } },
+        'node_modules/x': { resolved: 'tools/x', link: true },
+        'node_modules/left-pad': {
+          version: '1.3.0',
+          resolved: 'https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz',
+          integrity: `sha512-${'A'.repeat(86)}==`,
+        },
+      },
+    }),
+  );
+  commitAll(dir);
+  const member = await deps(dir, 'check');
+  assert.equal(member.status, 0, member.stderr);
+
+  await rm(join(dir, '.git'), { recursive: true });
+  await put(dir, 'other/package.json', manifest);
+  const noGit = await deps(dir, 'check');
+  assert.equal(noGit.status, 0, `outside a git repository the check is skipped: ${noGit.stderr}`);
+});
+
+test('a tracked crate outside the Cargo workspace fails check; path dependencies are covered', async () => {
+  const dir = await project();
+  await writeCargo(dir, {}, {});
+  await put(dir, 'Cargo.toml', '[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\nlocal = { path = "crates/local" }\n');
+  await put(dir, 'crates/local/Cargo.toml', '[package]\nname = "local"\nversion = "0.1.0"\n\n[dependencies]\nserde = "1"\n');
+  await put(
+    dir,
+    'Cargo.lock',
+    'version = 4\n\n[[package]]\nname = "app"\nversion = "0.1.0"\n\n[[package]]\nname = "local"\nversion = "0.1.0"\n',
+  );
+  await put(dir, 'crates/stray/Cargo.toml', '[package]\nname = "stray"\nversion = "0.1.0"\n\n[dependencies]\nrand = "0.8"\n');
+  commitAll(dir);
+  const r = await deps(dir, 'check');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /crates\/stray\/Cargo\.toml: not covered by the root lockfile; add it to the workspace/);
+  assert.doesNotMatch(r.stderr, /crates\/local/);
 });

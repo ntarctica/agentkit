@@ -7,10 +7,10 @@ import { expand, inside, readJson } from './common.ts';
 import type { Manifest } from './npm.ts';
 import { FIELDS, isRegistrySpec, names, specAllowed } from './npm.ts';
 
-type RootManifest = Manifest & { workspaces?: string[] | { packages?: string[] } };
+export type RootManifest = Manifest & { workspaces?: string[] | { packages?: string[] } };
 
 // Workspace packages declared by the root manifest: directory relative to root, and its manifest.
-function workspaces(root: string, pkg: RootManifest): Array<{ dir: string; manifest: Manifest }> {
+export function workspaces(root: string, pkg: RootManifest): Array<{ dir: string; manifest: Manifest }> {
   const patterns = Array.isArray(pkg.workspaces) ? pkg.workspaces : (pkg.workspaces?.packages ?? []);
   const out: Array<{ dir: string; manifest: Manifest }> = [];
   for (const pattern of patterns) {
@@ -110,7 +110,7 @@ interface LockEntry {
   bundleDependencies?: string[] | boolean;
   hasInstallScript?: boolean;
 }
-type Lockfile = { packages?: Record<string, LockEntry & Manifest> };
+export type Lockfile = { packages?: Record<string, LockEntry & Manifest> };
 
 // Fixed, not configurable: AGENTKIT_NPM_REGISTRY redirects audit lookups, never what a lockfile may resolve to.
 const REGISTRY = 'https://registry.npmjs.org';

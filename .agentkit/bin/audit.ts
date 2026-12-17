@@ -9,6 +9,7 @@ import { baseFile, baseRev, changedDependencyFiles } from './base.ts';
 import * as cargo from './cargo.ts';
 import type { CheckResult, DepsConfig, Exception, Locked } from './common.ts';
 import { DAY_MS, inCi, key, loadConfig, NetworkError, POLICY } from './common.ts';
+import { uncovered } from './coverage.ts';
 import type { IndexEntry } from './crates.ts';
 import { CratesApi, indexEntries } from './crates.ts';
 import * as npmlock from './npmlock.ts';
@@ -22,7 +23,10 @@ const NEW_MIN_DOWNLOADS = 10_000;
 
 export function check(root: string): CheckResult {
   const results = [npmlock.check(root), cargo.check(root)];
-  return { errors: results.flatMap((r) => r.errors), manifest: results.some((r) => r.manifest) };
+  const manifest = results.some((r) => r.manifest);
+  let errors = results.flatMap((r) => r.errors);
+  if (manifest) errors = [...errors, ...uncovered(root)];
+  return { errors, manifest };
 }
 
 export function report(result: CheckResult): number {
