@@ -516,6 +516,23 @@ test('f3: check rejects names outside the URL-safe set and versions that are not
   assert.equal(ok.status, 0, ok.stderr);
 });
 
+test('f4: check requires integrity to be exactly one sha512 token with a 64-byte digest', async () => {
+  const dir = await project();
+  const good = integrityOf('x', '1.0.0');
+  for (const integrity of [
+    `${good} sha1-AAAAAAAAAAAAAAAAAAAAAAAAAAA=`,
+    `sha1-AAAAAAAAAAAAAAAAAAAAAAAAAAA= ${good}`,
+    'sha512-abc',
+    `${good}?opt`,
+    `${good} ${good}`,
+  ]) {
+    await writeLock(dir, {}, { 'node_modules/x': { ...lockEntry('x', '1.0.0'), integrity } });
+    const r = await deps(dir, 'check');
+    assert.equal(r.status, 1, integrity);
+    assert.match(r.stderr, /node_modules\/x .*integrity/, integrity);
+  }
+});
+
 // ---- guard ----
 
 test('guard denies installing a package that is not allowlisted and allows it once listed', async () => {
