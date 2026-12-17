@@ -143,7 +143,7 @@ export function seed(root: string): string[] {
   ].sort();
 }
 
-function lockPackages(root: string): Array<{ name: string; version: string; source?: string }> | null {
+function lockPackages(root: string): Array<{ name: string; version: string; source?: string; checksum?: string }> | null {
   const path = join(root, 'Cargo.lock');
   if (!existsSync(path)) return null;
   const doc = parseFile(root, path);
@@ -152,6 +152,7 @@ function lockPackages(root: string): Array<{ name: string; version: string; sour
     name: String(p.name),
     version: String(p.version),
     source: typeof p.source === 'string' ? p.source : undefined,
+    checksum: typeof p.checksum === 'string' ? p.checksum : undefined,
   }));
 }
 
@@ -180,6 +181,14 @@ export function check(root: string, cfg: DepsConfig | null): CheckResult {
     if (d.source !== 'path' && !allow.has(d.name)) errors.push(`${d.name} ${where(d)} is not in ${CONFIG_REL} cargo.allow`);
   }
 
+  for (const p of lock ?? []) {
+    // Packages without a source are workspace members or path dependencies, checked above.
+    if (p.source === undefined) continue;
+    const id = `Cargo.lock ${p.name}@${p.version}`;
+    if (!CRATES_IO.test(p.source)) errors.push(`${id}: source "${p.source}" is not crates.io`);
+    else if (!p.checksum) errors.push(`${id}: no checksum; run \`cargo update --workspace\``);
+  }
+
   const registry = [...new Set(deps.filter((d) => d.source === 'registry').map((d) => d.name))];
   if (registry.length) {
     if (lock === null) {
@@ -196,7 +205,9 @@ export function check(root: string, cfg: DepsConfig | null): CheckResult {
 export function locked(root: string): Locked[] {
   const seen = new Map<string, Locked>();
   for (const p of lockPackages(root) ?? []) {
-    if (p.source && CRATES_IO.test(p.source)) seen.set(`${p.name}@${p.version}`, { ecosystem: 'cargo', name: p.name, version: p.version });
+    if (p.source && CRATES_IO.test(p.source)) {
+      seen.set(`${p.name}@${p.version}`, { ecosystem: 'cargo', name: p.name, version: p.version, digest: p.checksum });
+    }
   }
   return [...seen.values()];
 }
@@ -232,16 +243,21 @@ export function sparsePath(name: string): string {
   return `${n.slice(0, 2)}/${n.slice(2, 4)}/${n}`;
 }
 
-// name@version -> yanked. Fetched every run: a version can be yanked after it was published.
-export async function yanked(pkgs: Locked[]): Promise<Map<string, boolean>> {
+export interface IndexEntry {
+  yanked: boolean;
+  cksum: string; // sha256 of the .crate file
+}
+
+// name@version -> sparse index entry. Fetched every run: a version can be yanked after it was published.
+export async function indexEntries(pkgs: Locked[]): Promise<Map<string, IndexEntry>> {
   const base = (process.env.AGENTKIT_CRATES_INDEX ?? 'https://index.crates.io').replace(/\/$/, '');
-  const out = new Map<string, boolean>();
+  const out = new Map<string, IndexEntry>();
   await pool([...new Set(pkgs.map((p) => p.name))], 8, async (name) => {
     const text = await fetchText(`${base}/${sparsePath(name)}`);
     for (const line of text.split('\n')) {
       if (!line.trim()) continue;
-      const e = JSON.parse(line) as { vers: string; yanked?: boolean };
-      out.set(`${name}@${e.vers}`, e.yanked === true);
+      const e = JSON.parse(line) as { vers: string; yanked?: boolean; cksum?: string };
+      out.set(`${name}@${e.vers}`, { yanked: e.yanked === true, cksum: String(e.cksum ?? '') });
     }
   });
   return out;
