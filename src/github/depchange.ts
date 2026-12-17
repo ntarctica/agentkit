@@ -22,9 +22,29 @@ const CARGO_TABLES = ['dependencies', 'dev-dependencies', 'build-dependencies'];
 // Keys of a Cargo dependency table that keep it on crates.io; git, path, registry, registry-index, package and
 // anything else do not.
 const CARGO_KEYS = new Set(['version', 'features', 'optional', 'default-features', 'default_features', 'workspace']);
-// A semver range or dist-tag. No `:` (URL, git, file:, link:, npm: alias), no `/` (path, GitHub shorthand), no
-// leading `.` (path).
-const NPM_REGISTRY_SPEC = /^(?!\.)[\w.^~<>=*|+\- ]*$/;
+// npm reads a spec as a registry spec only when it is a semver range or a dist-tag; anything else can be a URL,
+// git, a path or a local tarball (`evil.tgz`). Ranges follow the node-semver grammar: `||` sets of hyphen ranges
+// or space-separated comparators over partial versions with x-ranges. Dist-tags here: a letter, then letters,
+// digits and hyphens, which leaves no room for a tarball extension.
+const XR = '(?:[xX*]|0|[1-9]\\d*)';
+const IDS = '[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*';
+const PARTIAL = `v?${XR}(?:\\.${XR}(?:\\.${XR}(?:-${IDS})?(?:\\+${IDS})?)?)?`;
+const COMPARATOR = new RegExp(`^(?:[~^]|[<>]=?|=)?${PARTIAL}$`);
+const HYPHEN = new RegExp(`^=?${PARTIAL} - =?${PARTIAL}$`);
+const DIST_TAG = /^[a-z][a-z0-9-]*$/i;
+
+function npmRegistrySpec(spec: string): boolean {
+  if (DIST_TAG.test(spec)) return true;
+  return spec.split('||').every((part) => {
+    const range = part.trim().replace(/\s+/g, ' ');
+    if (range === '' || HYPHEN.test(range)) return true;
+    // `>= 1.2` is one comparator: close the gap after an operator before splitting on spaces.
+    return range
+      .replace(/([~^<>=]) /g, '$1')
+      .split(' ')
+      .every((c) => COMPARATOR.test(c));
+  });
+}
 
 type Side = 'base' | 'head';
 export type Reader = (path: string, side: Side) => Promise<string>;
@@ -120,7 +140,7 @@ function cargoTables(doc: Obj): Map<string, unknown> {
 }
 
 function registrySpec(cargo: boolean, spec: unknown): boolean {
-  if (!cargo) return typeof spec === 'string' && NPM_REGISTRY_SPEC.test(spec);
+  if (!cargo) return typeof spec === 'string' && npmRegistrySpec(spec);
   if (typeof spec === 'string') return true;
   return isObj(spec) && Object.keys(spec).every((k) => CARGO_KEYS.has(k));
 }

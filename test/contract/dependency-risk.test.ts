@@ -191,6 +191,48 @@ test('deps: registry redirects, the allowlist and nested lockfiles are high risk
   assert.ok(Array.isArray(ALWAYS_HIGH));
 });
 
+test('deps: npm registry specs are semver versions, ranges and dist-tags; a tarball name is not', async () => {
+  const { manifestProblem } = await import('../../src/github/depchange.ts');
+  const spec = (s: string) => manifestProblem('package.json', pkg(), pkg({ dependencies: { leftpad: s, express: '^4.18.0' } }));
+  const registry = [
+    '1.2.3',
+    'v1.2.3',
+    '=1.2.3',
+    '^0.0.1-rc.1',
+    '~1.2',
+    '1.x',
+    '1.2.X',
+    '*',
+    '',
+    'x',
+    '>=1.2.3 <2',
+    '>= 1.2',
+    '1.x || 2.x',
+    '^1 || ^2.0.0-beta.2',
+    '1.2.3 - 2.3.4',
+    '1.0.0+build.5',
+    'latest',
+    'next-beta',
+    'Canary',
+  ];
+  for (const s of registry) assert.equal(spec(s), null, s);
+  const local = ['evil.tgz', 'evil-1.0.0.tar.gz', 'evil.tar', 'EVIL.TGZ', 'Evil-1.0.0.TAR.GZ', 'evil.TAR', 'evil.tar.gz', '1.2.3.tgz'];
+  const other = [
+    '../evil',
+    '.evil',
+    'x/evil',
+    'git+ssh://x',
+    'npm:evil@1',
+    'file:evil',
+    'link:evil',
+    '1.2.3.4',
+    'latest!',
+    '-beta',
+    '1tag',
+  ];
+  for (const s of [...local, ...other]) assert.match(String(spec(s)), /leftpad is not a registry spec/, s);
+});
+
 // ---- pr-policy against a fake GitHub ----
 
 function git(dir: string, ...args: string[]): string {
