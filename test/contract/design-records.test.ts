@@ -1,6 +1,8 @@
 // Designs live in pull requests, durable truths in living files: the PR's "Brief and design" carries the approved
-// design; hard problems are a kit convention; the architecture step runs a fresh comprehension test and design review.
+// design; hard problems are a kit convention; the plan step asks once for approval and checks high-risk plans with a fresh subagent.
 import assert from 'node:assert/strict';
+import { readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import * as core from '../../src/core/index.ts';
 import { read, tmpProject } from '../core/helpers.ts';
@@ -109,18 +111,46 @@ test('AGENTS.md states where records live: designs in PRs, durable truths in liv
   assert.doesNotMatch(agents, /docs\/designs/);
 });
 
-test('the architecture step runs a fresh comprehension test and one design review before the human sees the design', async () => {
+test('sync renders the six workflows and removes the ones they replace', async () => {
   const dir = await tmpProject();
   await core.init(dir);
-  const arch = await read(dir, '.agentkit/workflows/architecture.md');
-  const comprehension = arch.search(/comprehension/i);
-  const review = arch.search(/design review/i);
-  const post = arch.search(/Post the design/i);
-  assert.ok(comprehension > 0, 'comprehension test');
-  assert.ok(review > 0, 'design review');
-  assert.ok(comprehension < post && review < post, 'both run before the design is posted');
-  assert.match(arch, /fresh/i);
-  assert.match(arch, /restate|own words|paraphrase/i);
-  assert.match(arch, /once|no second|one round/i);
-  assert.match(arch, /pull request|PR description/i);
+  for (const root of ['.claude/skills', '.agents/skills']) {
+    assert.deepEqual((await readdir(join(dir, root))).sort(), ['execute', 'migrate', 'plan', 'retro', 'review', 'ship'], root);
+  }
+});
+
+test('plan is one document with one approval: high risk stops, low risk continues', async () => {
+  const dir = await tmpProject();
+  await core.init(dir);
+  const plan = await read(dir, '.agentkit/workflows/plan.md');
+  for (const field of ['Goal', 'Done when', 'Risk', 'Design', 'Alternatives', 'Tests', 'Slices']) {
+    assert.match(plan, new RegExp(`^${field}:`, 'm'), field);
+  }
+  assert.match(plan, /High risk:[^\n]*Stop[^\n]*explicit approval/);
+  assert.match(plan, /Low risk:[^\n]*continue/);
+  assert.match(plan, /existing contract test[^\n]*own approval/);
+  assert.match(plan, /must fail because the behavior is absent/);
+  const check = plan.search(/One fresh subagent/);
+  assert.ok(check > 0 && check < plan.search(/post the plan/i), 'the check runs before the plan is posted');
+  assert.match(plan, /own words/);
+  assert.match(plan, /no second round/i);
+  assert.match(plan, /pull request/);
+});
+
+test('a migration records current behavior before it is planned', async () => {
+  const dir = await tmpProject();
+  await core.init(dir);
+  const migrate = await read(dir, '.agentkit/workflows/migrate.md');
+  assert.ok(migrate.search(/Record current behavior, before `plan`/) < migrate.search(/Replace, after the plan is approved/));
+  assert.match(migrate, /always high risk/);
+  assert.match(migrate, /Do not edit fixtures/);
+});
+
+test('retro runs monthly on one speed number and one quality number', async () => {
+  const dir = await tmpProject();
+  await core.init(dir);
+  const retro = await read(dir, '.agentkit/workflows/retro.md');
+  assert.match(retro, /median time from PR open to merge/);
+  assert.match(retro, /reverted PRs divided by merged PRs/);
+  assert.match(retro, /Do not apply without approval/);
 });

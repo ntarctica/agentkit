@@ -32,7 +32,7 @@ Agents, hooks, CI and evals call `verbs/{fmt,check,test,contract,audit,build,run
 
 ## Workflow
 
-`brief` → `architecture` (human approval) → `acceptance` (human approval) → `execute`. Migrations: `characterize` → `architecture` → `acceptance` → `migrate`. Definitions: `kit/workflows/`.
+`plan` (human approval when high risk) → `execute` → `ship`, which runs `review`. Migrations: `migrate`. After a bad session and once a month: `retro`. Definitions: `kit/workflows/`.
 
 ## Gates
 

@@ -18,9 +18,9 @@ test('init creates managed files, project-owned stubs and lock', async () => {
     'AGENTS.md',
     'CLAUDE.md',
     '.claude/settings.json',
-    '.claude/skills/brief/SKILL.md',
-    '.agents/skills/brief/SKILL.md',
-    '.agentkit/workflows/brief.md',
+    '.claude/skills/plan/SKILL.md',
+    '.agents/skills/plan/SKILL.md',
+    '.agentkit/workflows/plan.md',
     '.agentkit/.gitignore',
     '.agentkit/vale/Terse/Filler.yml',
     '.vale.ini',
@@ -129,8 +129,8 @@ test('kit change: verify reports stale, sync updates', async () => {
   await init(dir, { kitDir });
   assert.deepEqual(await verify(dir, { kitDir }), []);
 
-  await appendFile(join(kitDir, 'workflows/brief.md'), '\nExtra step.\n');
-  const stale = ['.agentkit/workflows/brief.md', '.agents/skills/brief/SKILL.md', '.claude/skills/brief/SKILL.md'];
+  await appendFile(join(kitDir, 'workflows/plan.md'), '\nExtra step.\n');
+  const stale = ['.agentkit/workflows/plan.md', '.agents/skills/plan/SKILL.md', '.claude/skills/plan/SKILL.md'];
   assert.deepEqual(
     await verify(dir, { kitDir }),
     stale.map((path) => ({ path, kind: 'stale' })),
@@ -138,7 +138,7 @@ test('kit change: verify reports stale, sync updates', async () => {
 
   const r = await sync(dir, { kitDir, config: 'variant' });
   assert.deepEqual(r.written, stale);
-  assert.match(await read(dir, '.claude/skills/brief/SKILL.md'), /Extra step\./);
+  assert.match(await read(dir, '.claude/skills/plan/SKILL.md'), /Extra step\./);
   assert.equal((JSON.parse(await read(dir, '.agentkit/lock.json')) as Lock).config, 'variant');
   assert.deepEqual(await verify(dir, { kitDir }), []);
 });
@@ -178,7 +178,7 @@ test('tools config excludes claude outputs', async () => {
   assert.ok(r.removed.includes('CLAUDE.md'));
   assert.ok(r.removed.includes('.claude/settings.json'));
   assert.equal(await exists(dir, '.claude'), false);
-  assert.ok(await exists(dir, '.agents/skills/brief/SKILL.md'));
+  assert.ok(await exists(dir, '.agents/skills/plan/SKILL.md'));
   assert.ok(await exists(dir, 'AGENTS.md'));
   assert.deepEqual(await verify(dir), []);
 

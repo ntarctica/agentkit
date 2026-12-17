@@ -1,4 +1,4 @@
-// Review findings on delegated execute: checkpoints the pre-commit hook allows, and escalation by reason.
+// Review findings on delegated execute: checkpoints the pre-commit hook allows, and handling by reason.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -16,13 +16,11 @@ test('the implementer never commits a failing test: pre-commit runs verbs/check'
   assert.match(body, /uncommitted/i, 'report lists uncommitted work when blocked');
 });
 
-test('blocked reports carry a kind, and only capability escalates a tier', async () => {
+test('blocked reports carry a kind, and only capability is retried', async () => {
   const body = await kit('claude/implementer.md');
   assert.match(body, /blocked: capability \| access \| decision \| design/);
   const execute = await kit('workflows/execute.md');
-  assert.match(execute, /`capability`[^\n]*one tier up/);
+  assert.match(execute, /`capability`[^\n]*take the slice over yourself/);
   assert.match(execute, /`access` or `decision`[^\n]*human/);
-  assert.match(execute, /`design`[^\n]*architecture/);
-  const overlay = await kit('overlays/claude.md');
-  assert.match(overlay, /capability/);
+  assert.match(execute, /`design`[^\n]*`plan`/);
 });

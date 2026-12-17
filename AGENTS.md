@@ -22,14 +22,13 @@ Exit 0 is pass. A verb that prints `agentkit: unimplemented` is a stub. Report i
 
 Non-trivial change. Each step has a file in `.agentkit/workflows/`. Read it when you reach the step.
 
-1. `brief`: Read the intent brief. Ask questions until goal, constraints, non-goals and done-when are unambiguous. No code.
-2. `architecture`: Propose components, interfaces, data flow, boundary changes, alternatives with tradeoffs. Stop. Wait for approval.
-3. `acceptance`: Write failing boundary tests for the approved design. Confirm they fail for the stated reason. Wait for approval.
-4. `execute`: Implement until `verbs/check` and `verbs/contract` pass. The agent the human talks to plans, slices and verifies; subagents implement, one slice brief each. One-line or trivial fixes stay inline.
+1. `plan`: Resolve the goal through questions, then post one plan: design, alternatives, risk, boundary tests. High risk: stop and wait for approval. Low risk: continue. Write the planned tests and confirm they fail for the stated reason.
+2. `execute`: Implement until `verbs/check` and `verbs/contract` pass. The agent the human talks to slices, coordinates and verifies; subagents implement, one slice brief each. One-line or trivial fixes stay inline.
+3. `ship`: Open the pull request, with one independent `review`.
 
 Trivial change (no behavior change, or one obvious fix): go to `execute`.
-Migration (language, framework, infrastructure): `characterize` before `architecture`, `migrate` instead of `execute`.
-Session went badly: `retro`.
+Migration (language, framework, infrastructure): `migrate`, which records current behavior before `plan`.
+Session went badly, or a month since the last one: `retro`.
 
 Plans are session-scoped. Do not commit plan files. Durable decisions go in `.agentkit/project.md` under Decisions.
 
@@ -115,3 +114,4 @@ agentkit: CLI that syncs agent harness files into projects and runs evals.
 - Agents ship through PRs as a GitHub App bot. The required `pr-policy` check computes the risk tier from `.agentkit/pr.json` rules (agent may raise, never lower); low risk auto-merges by squash, high risk needs a human approval. Every PR carries a verified review record with one recheck of fixes.
 - Pull requests run only the cheap `checks` job (verify, deps, shape, cargo lockfile, `verbs/check`, Vale) and the required `gate` summary (`if: always()`, fails unless `checks` succeeded). `verbs/contract` and `verbs/audit` run in the pre-push hook, which `agentkit sync` installs (`core.hooksPath`) and Claude Code may not bypass (`--no-verify` is denied). They run in GitHub Actions only on manual dispatch (`agentkit-full.yml`, sharded by `ci.contractShards`, passed as `CONTRACT_SHARD=k/n`). Tradeoff: no independent CI run of contract or audit per PR. This is an owner decision against the deterministic-gates rule above, for minutes. A push without the hook (another agent or a person with `--no-verify`, a clone without `agentkit sync`, a web edit) reaches `gate` with contract and audit never run. Linux-only failures, merge skew and new advisories surface only when someone runs the full suite. Required checks are `gate` and `pr-policy`.
 - CI is three workflows. `agentkit.yml` runs only on pull_request opened, synchronize and reopened, one run per PR at a time. Metadata events start no code workflow, so they create no skipped `gate`, which would count as passing, and the head commit's result stands. `agentkit-policy.yml` runs pr-policy on every PR event and review. `agentkit-full.yml` runs only on workflow_dispatch. No run on push to main or on a schedule. Changing a PR's base branch (`edited`) does not re-run `checks`; push a commit or close and reopen.
+- Six workflows: `plan`, `execute`, `review`, `ship`, `migrate`, `retro`. One approval per change, only when the plan is high risk. Tradeoff: a low-risk plan that should have been high risk is caught by `review` and `pr-policy`, not before the code is written. One implementer on the session's model: model quality matters more than agent count, and tiers tied the harness to one vendor's model names.
