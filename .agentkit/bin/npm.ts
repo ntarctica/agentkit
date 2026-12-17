@@ -48,7 +48,8 @@ export interface LockView {
 }
 
 export const SEQUENCE =
-  'Change the lockfile with scripts ignored: `npm install <pkg> --package-lock-only --ignore-scripts`, then run `verbs/audit`, then `npm ci`.';
+  'Change the lockfile with scripts ignored: `npm install <pkg> --package-lock-only --ignore-scripts`, then run `verbs/audit`, then `npm ci`. ' +
+  'For a fix newer than the release-age setting, add `--min-release-age=0` to the lock-only step; the audit decides.';
 
 const NPM_INSTALL = new Set([
   'install',

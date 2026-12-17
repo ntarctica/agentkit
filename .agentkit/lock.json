@@ -2,7 +2,7 @@
   "config": "default",
   "files": {
     ".agentkit/.gitignore": "298f44c0ef2808da229bb7253e7b213bc7b80b15ba530141bda45d41ff6433d9",
-    ".agentkit/bin/audit.ts": "857cd2a87782ce036d94c958bccf03a7d16ee9d1e6c6bb5892b0e51cd3c4c60c",
+    ".agentkit/bin/audit.ts": "9fce952d9c36cbd9c7f6b8dec0ebd24f26e81a22e6ce9fd350f4fa9e28953efa",
     ".agentkit/bin/base.ts": "073d18929aff24737a90bcdd1b1228703b5847b44c1b9bf7b4d5bfcb682a2d63",
     ".agentkit/bin/cargo.ts": "d0368fa747082bc0ca2873de28fa05eb4907f1dd60b99ebf667718c39edbfd24",
     ".agentkit/bin/common.ts": "14b1feb2fd4723ea30622baf8be633c2c370a0432dc41af3a887fa133fdee89e",
@@ -11,8 +11,9 @@
     ".agentkit/bin/deps.ts": "1f70accac81be950a3ea3a77b704234ee76932fbb1837c14926dfdde3b0c6578",
     ".agentkit/bin/facts.ts": "ffca62c0fb5d3b9898204536598b070c7cceb78483f9cf6f5e65bfb92e521bba",
     ".agentkit/bin/guard.ts": "d6ec09524dcce48b4122ef823702fdc5a37122356e3d3b2c0c0a863991ad0322",
+    ".agentkit/bin/hints.ts": "17e10fa0a9eab4685abf48e4e32f1cd8e917dcbf00ca7bcc40ecc93afc83b74b",
     ".agentkit/bin/newdeps.ts": "32e1bfe91719fe56ba819281aba3deec3ff1a4562c70d225c0d80268080cd698",
-    ".agentkit/bin/npm.ts": "b4b212f34c13aecfe9f4a7a167cb060976ab2e2a146b3fde4ef37b9deb9226d9",
+    ".agentkit/bin/npm.ts": "d6911e4f25b4c570c1847de241f5b2174e04a007022d095ec8ed20d1c017e039",
     ".agentkit/bin/npmlock.ts": "cadf5acf68b90726f221c2714c8a930aee08263394ab713c7af930beb65cc1a7",
     ".agentkit/bin/npmreg.ts": "f887f6cf5d95d281d3d9dee38871cfff7f3865a60c276757a255e21305891d30",
     ".agentkit/bin/npmverify.ts": "f94d1ed5f7ecc3527f7be45d66c696f14d877fb32707db5f38e81b43933b9274",
@@ -62,7 +63,7 @@
     ".github/workflows/agentkit-policy.yml": "0d2db8e1b54d7f6532426a75d19cc1acbaa338eba1ddfc1ad1e29412e883157f",
     ".github/workflows/agentkit.yml": "b9759d1e230f205a10e8915fbc0b899dfb72d7526b0f467144802a5cfa009f76",
     ".vale.ini": "b546da9ecd32124697dbfa674b843d1dd4d691d0de5af0438ca0dbaaf6bd11f6",
-    "AGENTS.md": "519d7b56f877b0aafd0887c581abb17fc6744f237f6ac05ef575ef014d7fc04f",
+    "AGENTS.md": "891547d0126394dcee376a46fa49649ab5f5289ab4a8c1b94fd76742a9b43bd8",
     "CLAUDE.md": "5e9ea065653254e4cf740a859a7b0c4ecb0d3cf3a25b58a400e420c663ebe78d"
   },
   "kit": {

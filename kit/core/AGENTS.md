@@ -62,7 +62,7 @@ Plans are session-scoped. Do not commit plan files. Durable decisions go in `.ag
 ## Dependencies
 
 - Write small utilities in the project. Add a package only for substantial, hard-to-get-right functionality.
-- Add or upgrade an npm package in three steps: `npm install <pkg> --package-lock-only --ignore-scripts`, then `verbs/audit`, then `npm ci`. Hooks deny other installs that change the lockfile.
+- Add or upgrade an npm package in three steps: `npm install <pkg> --package-lock-only --ignore-scripts`, then `verbs/audit`, then `npm ci`. Hooks deny other installs that change the lockfile. For a fix newer than the release-age setting, add `--min-release-age=0` to the lock-only step; the audit decides.
 - Cargo: `cargo add <crate>`, then `verbs/audit` before building. crates.io only: no `git`, alternate `registry` or out-of-repo `path` dependencies. No global installs.
 - Run packages with `npx` only when installed or in the lockfile.
 - `verbs/audit` compares the lockfile with the base branch. It rejects: a malicious package; a new advisory on a changed version; a changed version younger than `minReleaseAgeDays` (7), unless an advisory for the version in use names it as the fix; an npm upgrade that drops provenance or adds an install script; a new direct dependency younger than 90 days or under 10,000 weekly downloads.

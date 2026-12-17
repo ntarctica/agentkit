@@ -14,6 +14,7 @@ import { symlinks, uncovered } from './coverage.ts';
 import { CratesApi, indexEntries } from './crates.ts';
 import type { State } from './facts.ts';
 import { FactStore, nameKey, pins, suggest } from './facts.ts';
+import { urgentHints } from './hints.ts';
 import { rule5 } from './newdeps.ts';
 import * as npmlock from './npmlock.ts';
 import { NpmRegistry } from './npmreg.ts';
@@ -99,6 +100,7 @@ export async function audit(root: string, opts: { changedOnly?: boolean; now?: n
   const isChanged = (p: Locked) => !baseEntries.get(key(p))?.has(stable(p.raw));
   const lines: string[] = [];
   const warnings: string[] = [];
+  const hints: string[] = [];
   let failed = false;
   try {
     const changedPkgs = cur.filter(isChanged);
@@ -142,6 +144,13 @@ export async function audit(root: string, opts: { changedOnly?: boolean; now?: n
         lines.push(await suggest(store, f, p));
       }
     }
+    hints.push(
+      ...(await urgentHints(
+        s,
+        cur.filter((p) => p.ecosystem === 'npm' && !p.bundled && !isChanged(p)),
+        now,
+      )),
+    );
     const r5 = await rule5(s, now, new Set(base.map(nameKey)));
     for (const x of r5) lines.push(`rule ${x.rule}: ${x.text}`);
     failed ||= r5.length > 0;
@@ -154,6 +163,7 @@ export async function audit(root: string, opts: { changedOnly?: boolean; now?: n
   }
   // Entries that share a name and version give the same finding once.
   for (const w of new Set(warnings)) console.error(`deps: warning: ${w}`);
+  for (const h of hints) console.error(`deps: hint: ${h}`);
   if (failed) {
     for (const l of new Set(lines)) console.error(`deps: ${l}`);
     console.error(`${POLICY} Exceptions need a reason and an expiry date.`);
