@@ -117,7 +117,8 @@ export async function audit(root: string, opts: { changedOnly?: boolean; now?: n
 
     const fixed: Locked[] = [];
     for (const p of changedPkgs) {
-      if (f.inUse(p).some((u) => f.vulns(u).length > 0)) {
+      // A bundled entry is not compared with the registry, so its pins are only the lockfile's word.
+      if (!p.bundled && f.inUse(p).some((u) => f.vulns(u).length > 0)) {
         await prefetch(f.inUse(p).flatMap((u) => f.vulns(u)));
         if (await fixRelease(p, f)) fixed.push(p);
       }

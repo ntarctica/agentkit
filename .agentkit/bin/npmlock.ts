@@ -23,6 +23,15 @@ export function workspaces(root: string, pkg: RootManifest): Array<{ dir: string
   return out;
 }
 
+// The entry a package in `dir` loads for `dep`: the nearest node_modules on the way up to the root, as in Node.
+function resolveEntry(packages: Record<string, LockEntry>, dir: string, dep: string): LockEntry | undefined {
+  for (let d = dir; d !== ''; d = d.includes('/') ? d.slice(0, d.lastIndexOf('/')) : '') {
+    const e = packages[`${d}/${NM}${dep}`];
+    if (e !== undefined) return e;
+  }
+  return packages[`${NM}${dep}`];
+}
+
 // Registry packages declared directly, by real name: every dependency field of the root manifest, its
 // workspaces and the local packages they declare with file: or link: directories. A declaration whose lock
 // entry is a link or a local file: entry (both validated by check) is a sibling or local package and is
@@ -42,8 +51,7 @@ export function declared(root: string): string[] {
   for (const { dir, manifest } of all) {
     for (const f of FIELDS) {
       for (const dep of Object.keys(manifest[f] ?? {})) {
-        const own = `${dir ? `${dir}/` : ''}${NM}${dep}`;
-        const e = packages[own] ?? packages[`${NM}${dep}`];
+        const e = resolveEntry(packages, dir, dep);
         if (e === undefined || e.link || isLocal(e)) continue;
         out.add(e.name ?? dep);
       }

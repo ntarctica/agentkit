@@ -78,8 +78,9 @@ jobs:
     # The required check. `always()`: without it a failed `checks` skips this job, and a skipped required check
     # counts as passing.
     # Then the dependency audit, on this job's fresh runner: only pinned actions and the managed deps.ts run here
-    # (`checks` has verified managed files), with an empty environment, from outside the checkout, against the
-    # tip of main. The PR's base branch is not used, so retargeting a PR cannot change the verdict.
+    # (`checks` has verified managed files), with an empty environment, from outside the checkout, comparing
+    # the PR's head commit with its merge base on main. The PR's base branch is not used, so retargeting a PR
+    # cannot change the verdict.
     if: always()
     needs: checks
     runs-on: ubuntu-latest
@@ -93,16 +94,16 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           path: pr
+          # The head commit, not the merge with the PR's base branch, which a retarget would change.
+          ref: ${{ github.event.pull_request.head.sha }}
+          # All branches: the base is the merge base with main.
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 26
       - name: dependency audit
-        env:
-          TOKEN: ${{ github.token }}
         run: |
-          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
-          git -C pr -c http.extraheader="AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin main
-          base=$(git -C pr rev-parse FETCH_HEAD)
+          base=$(git -C pr merge-base origin/main HEAD)
           cd "$RUNNER_TEMP"
           env -i PATH="$PATH" HOME="$HOME" CI=true AGENTKIT_BASE="$base" node "$GITHUB_WORKSPACE/pr/.agentkit/bin/deps.ts" audit --changed

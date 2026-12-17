@@ -60,7 +60,9 @@ test('the gate job audits dependency changes against main on a fresh runner; che
   const steps = gate.split('\n      - ').length - 1;
   assert.equal(steps, 4, 'nothing else runs in gate');
   const run = gate.slice(gate.lastIndexOf('- name: dependency audit'));
-  assert.match(run, /fetch --no-tags --depth=1 origin main\b/);
+  assert.match(gate, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/, 'the head commit, not the merge with the PR base');
+  assert.match(gate, /fetch-depth: 0/);
+  assert.match(run, /base=\$\(git -C pr merge-base origin\/main HEAD\)/);
   assert.doesNotMatch(gate, /pull_request\.base/, 'the base is main, not the PR base branch');
   assert.match(run, /cd "\$RUNNER_TEMP"/, 'node starts outside the checkout');
   assert.match(

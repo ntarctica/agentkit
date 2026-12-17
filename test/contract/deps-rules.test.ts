@@ -282,6 +282,34 @@ test('bundled entries: the parent version document must list the bundle', async 
   assert.match(forged.stderr, /inner@1\.0\.0: parent@1\.0\.0 does not bundle inner in the registry; treated as not bundled/);
 });
 
+test('rule 3: a bundled copy of a fix release exempts nothing through pins in its lock entry', async () => {
+  const parent = { version: '1.0.0', bundleDependencies: ['foo'] };
+  const { dir, env } = await upgrade({ foo: '1.0.0', evil: '1.0.0', parent }, { foo: '1.0.0' });
+  const inner = { version: '1.1.0', inBundle: true, resolved: undefined, integrity: undefined, dependencies: { evil: '6.6.6' } };
+  await writeNpm(
+    dir,
+    {},
+    {
+      foo: '1.0.0',
+      evil: '6.6.6',
+      parent,
+      'node_modules/parent/node_modules/foo': inner,
+    },
+  );
+  const world = {
+    npm: {
+      foo: versions({ '1.0.0': {}, '1.1.0': {} }),
+      evil: versions({ '1.0.0': {}, '6.6.6': { time: fresh() } }),
+      parent: versions({ '1.0.0': { bundles: ['foo'] } }),
+    },
+    vulns: { 'npm:foo@1.0.0': ['GHSA-fix'] },
+    advisories: { 'GHSA-fix': [{ ecosystem: 'npm', name: 'foo', fixed: ['1.1.0'] }] },
+  };
+  const r = await audit(dir, world, env);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /rule 3: evil@6\.6\.6/);
+});
+
 test('missing deps.json means defaults; old allowlist keys are accepted and ignored', async () => {
   const { dir, env } = await upgrade({ foo: '1.0.0' }, { foo: '1.3.0' });
   await rm(join(dir, '.agentkit/deps.json'));

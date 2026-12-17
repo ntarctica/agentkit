@@ -160,6 +160,26 @@ function lockPackagesOf(doc: TomlTable): LockPackage[] {
   }));
 }
 
+// `x.workspace = true` in a local crate must name a dependency of the root workspace. Cargo also accepts one
+// inherited from another workspace root above a path dependency, whose manifest nothing here reads.
+function foreignInherits(root: string): string[] {
+  const ws = parseFile(root, join(root, 'Cargo.toml')).workspace;
+  const known = isTable(ws) && isTable(ws.dependencies) ? ws.dependencies : {};
+  const errors: string[] = [];
+  for (const m of localManifests(root)) {
+    const doc = parseFile(root, m);
+    const tables = [doc, ...(isTable(doc.target) ? Object.values(doc.target) : [])].filter(isTable);
+    for (const deps of tables.flatMap((t) => DEP_TABLES.map((name) => t[name])).filter(isTable)) {
+      for (const [k, v] of Object.entries(deps)) {
+        if (isTable(v) && v.workspace === true && !Object.hasOwn(known, k)) {
+          errors.push(`${k} (${relative(root, m)}): inherited from a workspace other than the root`);
+        }
+      }
+    }
+  }
+  return errors;
+}
+
 export function check(root: string): CheckResult {
   if (!existsSync(join(root, 'Cargo.toml'))) return { errors: [], manifest: false };
   let deps: Array<CargoDep & { manifest: string }>;
@@ -181,6 +201,7 @@ export function check(root: string): CheckResult {
     else if (d.source === 'path' && d.outside) errors.push(`${d.name} ${where(d)}: path "${d.detail}" is outside the repository`);
   }
 
+  errors.push(...foreignInherits(root));
   for (const p of lock ?? []) {
     const id = `Cargo.lock ${p.name}@${p.version}`;
     if (p.source === undefined) {
