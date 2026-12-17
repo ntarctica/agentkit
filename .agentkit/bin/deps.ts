@@ -14,6 +14,7 @@ import type { CheckResult, DepsConfig, Exception, Locked } from './common.ts';
 import { CONFIG_REL, DAY_MS, key, loadConfig, NetworkError, osvVulns, POLICY, writeJson } from './common.ts';
 import { guard } from './guard.ts';
 import * as npm from './npm.ts';
+import * as npmlock from './npmlock.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -41,7 +42,7 @@ function init(root: string): number {
 
 function check(root: string): CheckResult {
   const cfg = loadConfig(root);
-  const results = [npm.check(root, cfg), cargo.check(root, cfg)];
+  const results = [npmlock.check(root, cfg), cargo.check(root, cfg)];
   return { errors: results.flatMap((r) => r.errors), manifest: results.some((r) => r.manifest) };
 }
 
@@ -63,7 +64,7 @@ async function audit(root: string, now = Date.now()): Promise<number> {
   const checked = check(root);
   if (!checked.manifest || checked.errors.length) return report(checked);
   const cfg = loadConfig(root) as DepsConfig;
-  const npmPkgs = existsSync(join(root, 'package.json')) ? npm.locked(root) : [];
+  const npmPkgs = existsSync(join(root, 'package.json')) ? npmlock.locked(root) : [];
   const cargoPkgs = existsSync(join(root, 'Cargo.toml')) ? cargo.locked(root) : [];
   const pkgs = [...npmPkgs, ...cargoPkgs].sort((a, b) => key(a).localeCompare(key(b)));
 
@@ -79,12 +80,12 @@ async function audit(root: string, now = Date.now()): Promise<number> {
     );
 
   let vulns: Map<string, string[]>;
-  let npmInfo: npm.RegistryInfo = { times: new Map(), integrity: new Map() };
+  let npmInfo: npmlock.RegistryInfo = { times: new Map(), integrity: new Map() };
   let crateTimes = new Map<string, string>();
   let index = new Map<string, cargo.IndexEntry>();
   try {
     vulns = await osvVulns(pkgs);
-    if (npmPkgs.length) npmInfo = await npm.registryInfo(root, npmPkgs);
+    if (npmPkgs.length) npmInfo = await npmlock.registryInfo(root, npmPkgs);
     if (cargoPkgs.length) {
       crateTimes = await cargo.publishTimes(root, cargoPkgs);
       index = await cargo.indexEntries(cargoPkgs);
