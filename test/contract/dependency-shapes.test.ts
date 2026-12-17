@@ -244,6 +244,25 @@ test('rule 3: dependency specs inside a lock entry name no URL, path or tarball,
   assert.equal(await npmLock(odd, kept), null, 'a value the base entry already had');
 });
 
+test('rule 3: the package name comes from the path segments of the lock key', async () => {
+  const added = pkg({ dependencies: { ...PKG.dependencies, '@evilnode_modules/leftpad': '^1.0.0' } });
+  const key = 'node_modules/@evilnode_modules/leftpad';
+  const files = { 'package.json': added };
+  assert.match(String(await npmLock(LOCK, lock({ [key]: entry('leftpad', '1.0.0') }, added), files)), /resolved/);
+  assert.equal(await npmLock(LOCK, lock({ [key]: entry('@evilnode_modules/leftpad', '1.0.0') }, added), files), null);
+  const named = lock({ 'node_modules/leftpad/node_modules/node_modules': entry('node_modules', '1.0.0') });
+  assert.equal(await npmLock(LOCK, named, { 'package.json': pkg() }), null, 'a package named node_modules');
+});
+
+test('rule 3: an empty dependency table in the root entry equals an absent one in the manifest', async () => {
+  const empty = withPackages(LOCK_BUMP, (p) => {
+    (p[''] as Json).optionalDependencies = {};
+  });
+  assert.equal(await npmLock(LOCK, empty), null);
+  const manifest = json({ ...JSON.parse(BUMP), peerDependencies: {} });
+  assert.equal(await npmLock(LOCK, LOCK_BUMP, { 'package.json': manifest }), null);
+});
+
 // ---- rule 4: Cargo.lock ----
 
 test('rule 4: crates.io packages with a checksum, and a workspace member version bump, are accepted', async () => {

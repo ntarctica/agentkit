@@ -4,7 +4,7 @@ import type { ContributorFacts } from './contributor.ts';
 import { contributorRule } from './contributor.ts';
 import type { DepChange } from './depchange.ts';
 import { dependencyFile, ROOT_LOCKFILES } from './depchange.ts';
-import { matchesAny } from './glob.ts';
+import { matchesAny, pathKey } from './glob.ts';
 
 export interface PrConfig {
   bot?: { slug: string; userId?: number };
@@ -100,8 +100,21 @@ export const ALWAYS_HIGH = [
   '**/bunfig.toml',
   '**/pnpm-workspace.yaml',
   '**/.pnpmfile.cjs',
+  // mise: the pr-policy job sets up its toolchain from these, read from the base branch after a merge.
+  'mise.toml',
+  '.mise.toml',
+  'mise.*.toml',
+  '.mise.*.toml',
+  'mise',
+  'mise/**',
+  '.mise',
+  '.mise/**',
+  '.config/mise.toml',
+  '.config/mise.*',
+  '.config/mise',
+  '.config/mise/**',
+  '.tool-versions',
 ];
-const ALWAYS_HIGH_LOWER = ALWAYS_HIGH.map((p) => p.toLowerCase());
 // Harness and policy: the files an agent could change to switch off its own checks. They wait for a person
 // even in yolo mode, and CODEOWNERS covers them.
 export const YOLO_PROTECTED = [
@@ -126,13 +139,20 @@ export const YOLO_PROTECTED = [
   'verbs/**',
   'AGENTS.md',
   'CLAUDE.md',
-  // The pr-policy job sets up its toolchain from these on the base branch.
+  // The pr-policy job sets up its toolchain from these on the base branch: every file mise loads.
   'mise.toml',
   '.mise.toml',
-  '.tool-versions',
+  'mise.*.toml',
+  '.mise.*.toml',
+  'mise',
+  'mise/**',
+  '.mise',
+  '.mise/**',
   '.config/mise.toml',
+  '.config/mise.*',
   '.config/mise',
   '.config/mise/**',
+  '.tool-versions',
 ];
 // In agentkit's own repository, pr-policy runs the repository's own code from the base branch (see the CI
 // workflow), so the gate's implementation stays gated: a merged change there would judge every later PR.
@@ -160,10 +180,13 @@ function parentDirs(patterns: readonly string[]): Set<string> {
   return out;
 }
 
-export const protects = (path: string, patterns: readonly string[]): boolean =>
-  matchesAny(path, patterns) || parentDirs(patterns).has(path);
-// ALWAYS_HIGH matches whatever the case: on a case-insensitive file system `.NPMRC` is `.npmrc`.
-export const alwaysHigh = (path: string): boolean => protects(path.toLowerCase(), ALWAYS_HIGH_LOWER);
+// Every protected list and risk.high compare in pathKey form, for the tier and for yolo: `.NPMRC`, `VERBS/check`
+// and a fullwidth `.ａgentkit/pr.json` match like the paths they imitate.
+export const protects = (path: string, patterns: readonly string[]): boolean => {
+  const keys = patterns.map(pathKey);
+  return matchesAny(pathKey(path), keys) || parentDirs(keys).has(pathKey(path));
+};
+export const alwaysHigh = (path: string): boolean => protects(path, ALWAYS_HIGH);
 const RECORD = /<!--\s*agentkit-review\s+(\{.*?\})\s*-->/s;
 
 export const DEFAULT_CONFIG: PrConfig = {

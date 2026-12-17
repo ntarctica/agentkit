@@ -1,9 +1,12 @@
 // Dependency-only changes. The required `gate` check runs the dependency audit on every PR that changes
 // dependencies and judges the dependencies themselves; pr-policy only decides whether a change is dependency-only.
+// The audit also verifies that every changed lock entry says exactly what the registry says about that version
+// (bin, install scripts, dependencies and the rest), so these rules do not compare entries with the registry.
 // It accepts a few exact shapes and sends everything else to a person: npm and Cargo read many spec and lockfile
 // forms as paths, URLs or tarballs, and recognising those is harder than recognising the registry ones.
 // depChange() never throws: a read or parse failure is a reason, and nothing is exempt.
 import { parseToml } from '../core/toml.ts';
+import { pathKey } from './glob.ts';
 import type { PrFile } from './policy.ts';
 
 export interface DepChange {
@@ -44,8 +47,8 @@ const LOCAL_SPEC = /[:/]|\.(?:tgz|tar\.gz|tar)$/i;
 
 const base = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 // Names match whatever their case: a case-insensitive file system reads `Package.json` as `package.json`.
-export const isManifest = (path: string) => MANIFESTS.some((m) => m.toLowerCase() === base(path).toLowerCase());
-const isLockfile = (path: string) => ROOT_LOCKFILES.some((l) => l.toLowerCase() === base(path).toLowerCase());
+export const isManifest = (path: string) => MANIFESTS.some((m) => pathKey(m) === pathKey(base(path)));
+const isLockfile = (path: string) => ROOT_LOCKFILES.some((l) => pathKey(l) === pathKey(base(path)));
 // Manifests at any depth, and lockfiles other than the root ones the audit reads: high risk unless exempt.
 export const dependencyFile = (path: string) => isManifest(path) || (isLockfile(path) && !ROOT_LOCKFILES.includes(path));
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -198,6 +201,19 @@ async function workspaceProblem(path: string, read: Reader): Promise<string | nu
   return listed ? null : `${dir} is not a workspace member of the root ${root}`;
 }
 
+// The package a node_modules key installs, read segment by segment: `node_modules/@a/b/node_modules/c` is c, and
+// `node_modules/@evilnode_modules/x` is @evilnode_modules/x. The key already matched MODULE_PATH.
+function lockKeyName(key: string): string {
+  const segs = key.split('/');
+  let name = '';
+  for (let i = 0; i < segs.length; ) {
+    const n = segs[i + 1]?.startsWith('@') ? 2 : 1;
+    name = segs.slice(i + 1, i + 1 + n).join('/');
+    i += 1 + n;
+  }
+  return name;
+}
+
 // A node_modules entry: listed fields only, the npm registry tarball for the name in its key, one sha512, and no
 // install script the base entry did not have.
 function moduleEntryProblem(key: string, prev: unknown, entry: unknown): string | null {
@@ -206,7 +222,7 @@ function moduleEntryProblem(key: string, prev: unknown, entry: unknown): string 
   if (extra.length) return `has fields ${extra.join(', ')}`;
   const { version } = entry;
   if (typeof version !== 'string' || !STRICT_SEMVER.test(version)) return 'version is not strict semver';
-  const name = key.slice(key.lastIndexOf('node_modules/') + 'node_modules/'.length);
+  const name = lockKeyName(key);
   if (entry.resolved !== `https://registry.npmjs.org/${name}/-/${base(name)}-${version}.tgz`)
     return 'resolved is not its npm registry tarball';
   if (typeof entry.integrity !== 'string' || !SHA512.test(entry.integrity)) return 'integrity is not one sha512 digest';
@@ -230,7 +246,8 @@ async function projectEntryProblem(key: string, prev: unknown, entry: unknown, r
   if (!isObj(prev) || !isObj(entry)) return `${label} is added or removed`;
   if (!same(without(prev, NPM_TABLES), without(entry, NPM_TABLES))) return `${label} changed outside its dependency fields`;
   const manifest = parseJson(await read(key ? `${key}/package.json` : 'package.json', 'head'));
-  const sorted = (v: unknown) => (isObj(v) ? Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1)) : v);
+  // An empty table and an absent one say the same; order within a table does not matter to npm.
+  const sorted = (v: unknown) => (isObj(v) && Object.keys(v).length ? Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1)) : undefined);
   const differ = NPM_TABLES.filter((t) => !same(sorted(entry[t]), sorted(manifest[t])));
   return differ.length ? `${label} ${differ.join(', ')} differ from the manifest at head` : null;
 }
@@ -309,7 +326,7 @@ export async function depChange(files: PrFile[], read: Reader): Promise<DepChang
   const locks = files.filter((f) => ROOT_LOCKFILES.includes(f.path));
   if (!manifests.length && !locks.length) return null;
   const problems: string[] = [];
-  const vendored = files.filter((f) => f.status !== 'removed' && VENDORED.test(f.path)).map((f) => f.path);
+  const vendored = files.filter((f) => f.status !== 'removed' && VENDORED.test(pathKey(f.path))).map((f) => f.path);
   if (vendored.length) problems.push(`tarballs or node_modules files added or changed: ${vendored.slice(0, 3).join(', ')}`);
   for (const f of [...manifests, ...locks]) {
     if (!MANIFESTS.includes(base(f.path)) && !ROOT_LOCKFILES.includes(f.path)) {
