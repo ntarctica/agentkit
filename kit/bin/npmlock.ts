@@ -70,6 +70,7 @@ interface LockEntry {
   resolved?: string;
   integrity?: string;
   inBundle?: boolean;
+  bundleDependencies?: string[] | boolean;
 }
 type Lockfile = { packages?: Record<string, LockEntry & Manifest> };
 
@@ -95,21 +96,55 @@ export const tarballUrl = (name: string, version: string) =>
 const SHA512 = /^sha512-[A-Za-z0-9+/]{86}==$/;
 export const sha512 = (sri: string | undefined) => (sri !== undefined && SHA512.test(sri) ? sri : undefined);
 
+const NM = 'node_modules/';
+const installName = (key: string) => key.slice(key.lastIndexOf(NM) + NM.length);
+
+// Key of the package whose node_modules holds `key`; null when `key` sits in the root's or a workspace's node_modules.
+function parentKey(key: string): string | null {
+  const i = key.lastIndexOf(`/${NM}`);
+  if (i < 0) return null;
+  const parent = key.slice(0, i);
+  return parent.startsWith(NM) || parent.includes(`/${NM}`) ? parent : null;
+}
+
+// inBundle is trusted only for an entry nested in another package, without its own resolved, whose nearest
+// non-bundled ancestor lists it (or its bundled parent) in bundleDependencies when the lockfile records them.
+function isBundled(packages: Record<string, LockEntry>, key: string, entry: LockEntry): boolean {
+  if (!entry.inBundle || entry.resolved !== undefined) return false;
+  let child = key;
+  for (let parent = parentKey(key); parent !== null; child = parent, parent = parentKey(parent)) {
+    const p = packages[parent];
+    if (p === undefined) return false;
+    if (p.inBundle) continue;
+    const listed = p.bundleDependencies;
+    if (listed === undefined || listed === true) return true;
+    return Array.isArray(listed) && listed.includes(installName(child));
+  }
+  return false;
+}
+
+interface Installed {
+  key: string;
+  name: string;
+  entry: LockEntry;
+  bundled: boolean;
+}
+
 // Installed entries: everything under node_modules/ except links. The root and workspace directories have no
 // node_modules/ in their key. An aliased entry (npm:real@range) carries the real package name in `name`.
-function lockEntries(lock: Lockfile | null): Array<{ key: string; name: string; entry: LockEntry }> {
-  const out: Array<{ key: string; name: string; entry: LockEntry }> = [];
-  for (const [key, entry] of Object.entries(lock?.packages ?? {})) {
-    const i = key.lastIndexOf('node_modules/');
-    if (i < 0 || entry.link) continue;
-    out.push({ key, name: entry.name ?? key.slice(i + 'node_modules/'.length), entry });
+function lockEntries(lock: Lockfile | null): Installed[] {
+  const packages = lock?.packages ?? {};
+  const out: Installed[] = [];
+  for (const [key, entry] of Object.entries(packages)) {
+    if (!key.includes(NM) || entry.link) continue;
+    out.push({ key, name: entry.name ?? installName(key), entry, bundled: isBundled(packages, key, entry) });
   }
   return out;
 }
 
 const isLocal = (e: LockEntry) => e.resolved?.startsWith('file:') === true;
 
-function entryErrors(root: string, { key, name, entry: e }: { key: string; name: string; entry: LockEntry }): string[] {
+function entryErrors(root: string, { key, name, entry: e, bundled }: Installed): string[] {
   const where = `package-lock.json ${key}`;
   if (!validName(name)) return [`${where}: invalid package name ${JSON.stringify(name)}`];
   if (!e.version) return [`${where} (${name}): no version`];
@@ -124,7 +159,7 @@ function entryErrors(root: string, { key, name, entry: e }: { key: string; name:
       errors.push(`${where} (${id}): resolved "${e.resolved}" is not the registry tarball ${tarballUrl(name, e.version)}`);
     }
   }
-  if (!isLocal(e) && !e.inBundle) {
+  if (!isLocal(e) && !bundled) {
     if (!e.integrity) errors.push(`${where} (${id}): no integrity; run \`npm install\``);
     else if (!sha512(e.integrity)) errors.push(`${where} (${id}): integrity "${e.integrity}" is not exactly one sha512 digest`);
   }
@@ -136,7 +171,7 @@ function entryErrors(root: string, { key, name, entry: e }: { key: string; name:
 export function locked(root: string): Locked[] {
   const lock = readJson<Lockfile>(join(root, 'package-lock.json'), root);
   const seen = new Map<string, Locked>();
-  for (const { name, entry } of lockEntries(lock)) {
+  for (const { name, entry, bundled } of lockEntries(lock)) {
     if (!entry.version || isLocal(entry)) continue;
     const digest = sha512(entry.integrity);
     seen.set(`${name}@${entry.version} ${digest}`, {
@@ -144,7 +179,7 @@ export function locked(root: string): Locked[] {
       name,
       version: entry.version,
       digest,
-      bundled: entry.inBundle === true,
+      bundled,
     });
   }
   return [...seen.values()];
