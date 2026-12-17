@@ -191,6 +191,43 @@ test('deps: registry redirects, the allowlist and nested lockfiles are high risk
   assert.ok(Array.isArray(ALWAYS_HIGH));
 });
 
+test('deps: a file or symlink named like a protected directory is protected like its contents', async () => {
+  const { evaluate } = await policy();
+  const empty = config({ risk: { high: [], maxLowLines: 400, maxLowFiles: 25 } });
+  const now = new Date('2026-12-01T12:00:00Z');
+  for (const path of ['.cargo', 'crates/a/.cargo']) {
+    const r = evaluate(input({ config: empty, files: [{ path, additions: 1, deletions: 0, status: 'added' }] }));
+    assert.equal(r.tier, 'high', `${path}: ${r.reasons.join('; ')}`);
+  }
+  const dirs = [
+    '.claude',
+    'verbs',
+    '.githooks',
+    '.github',
+    '.github/workflows',
+    '.agentkit',
+    '.agentkit/bin',
+    '.agentkit/hooks',
+    '.config',
+    '.config/mise',
+  ];
+  for (const path of [...dirs, '.cargo']) {
+    const files = [{ path, additions: 1, deletions: 0, status: 'added' }];
+    const r = evaluate(input({ config: empty, files, labels: ['risk:high'], yoloUntil: '2026-12-05', now }));
+    assert.equal(r.merge, 'human', `${path} must wait for a person in yolo mode`);
+  }
+  const plain = evaluate(
+    input({
+      config: empty,
+      files: [{ path: 'src/verbs', additions: 1, deletions: 0 }],
+      labels: ['risk:high'],
+      yoloUntil: '2026-12-05',
+      now,
+    }),
+  );
+  assert.equal(plain.merge, 'auto', 'a path that only shares a name below the root is not protected');
+});
+
 test('deps: npm registry specs are semver versions, ranges and dist-tags; a tarball name is not', async () => {
   const { manifestProblem } = await import('../../src/github/depchange.ts');
   const spec = (s: string) => manifestProblem('package.json', pkg(), pkg({ dependencies: { leftpad: s, express: '^4.18.0' } }));

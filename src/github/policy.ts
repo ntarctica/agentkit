@@ -87,6 +87,8 @@ export const ALWAYS_HIGH = [
   '.agentkit/deps.json',
   '.npmrc',
   '**/.npmrc',
+  '.cargo',
+  '**/.cargo',
   '.cargo/**',
   '**/.cargo/**',
   'npm-shrinkwrap.json',
@@ -102,12 +104,19 @@ export const YOLO_PROTECTED = [
   '.agentkit/shape.json',
   '.agentkit/lock.json',
   '.agentkit/project.md',
+  // A directory pattern also lists the directory itself: `x/**` does not match a file or symlink named `x`.
+  '.agentkit/bin',
   '.agentkit/bin/**',
+  '.agentkit/hooks',
   '.agentkit/hooks/**',
+  '.github/workflows',
   '.github/workflows/**',
   '.github/CODEOWNERS',
+  '.githooks',
   '.githooks/**',
+  '.claude',
   '.claude/**',
+  'verbs',
   'verbs/**',
   'AGENTS.md',
   'CLAUDE.md',
@@ -116,6 +125,7 @@ export const YOLO_PROTECTED = [
   '.mise.toml',
   '.tool-versions',
   '.config/mise.toml',
+  '.config/mise',
   '.config/mise/**',
 ];
 // In agentkit's own repository, pr-policy runs the repository's own code from the base branch (see the CI
@@ -130,6 +140,22 @@ export function yoloKeep(raw: unknown): string[] {
   return Array.isArray(keep) ? keep.filter((k): k is string => typeof k === 'string') : [];
 }
 const DAY_MS = 86_400_000;
+
+// Directories named by the literal prefix of each pattern: a file or symlink that replaces `.github` or `.agentkit`
+// changes what every pattern below it protects, though no pattern matches the path itself.
+function parentDirs(patterns: readonly string[]): Set<string> {
+  const out = new Set<string>();
+  for (const p of patterns) {
+    const segs = p.replace(/^\.\//, '').split('/');
+    const wild = segs.findIndex((s) => /[*?]/.test(s));
+    const n = wild === -1 ? segs.length - 1 : wild;
+    for (let k = 1; k <= n; k++) out.add(segs.slice(0, k).join('/'));
+  }
+  return out;
+}
+
+export const protects = (path: string, patterns: readonly string[]): boolean =>
+  matchesAny(path, patterns) || parentDirs(patterns).has(path);
 const RECORD = /<!--\s*agentkit-review\s+(\{.*?\})\s*-->/s;
 
 export const DEFAULT_CONFIG: PrConfig = {
@@ -221,8 +247,8 @@ export function riskTier(input: Pick<PolicyInput, 'files' | 'labels' | 'body' | 
   const reasons: string[] = [];
   const high = [...config.risk.high, ...ALWAYS_HIGH];
   const never = [...ALWAYS_HIGH, ...(config.yolo?.keep ?? [])];
-  const exempt = new Set((deps?.exempt ?? []).filter((p) => !matchesAny(p, never)));
-  const risky = files.filter((f) => !exempt.has(f.path) && matchesAny(f.path, high)).map((f) => f.path);
+  const exempt = new Set((deps?.exempt ?? []).filter((p) => !protects(p, never)));
+  const risky = files.filter((f) => !exempt.has(f.path) && protects(f.path, high)).map((f) => f.path);
   if (risky.length)
     reasons.push(`high-risk paths: ${risky.slice(0, 5).join(', ')}${risky.length > 5 ? ` and ${risky.length - 5} more` : ''}`);
   const counted = files.filter((f) => !(exempt.has(f.path) && ROOT_LOCKFILES.includes(f.path)));
@@ -295,7 +321,7 @@ export function evaluate(input: PolicyInput): PolicyResult {
   const tier = newcomer ? 'high' : risk.tier;
   const yolo = yoloState(input.yoloUntil, input.now);
   const protectedPaths = [...YOLO_PROTECTED, ...ALWAYS_HIGH, ...(input.config.yolo?.keep ?? [])];
-  const touched = input.files.filter((f) => matchesAny(f.path, protectedPaths)).map((f) => f.path);
+  const touched = input.files.filter((f) => protects(f.path, protectedPaths)).map((f) => f.path);
   const merge: PolicyResult['merge'] = !newcomer && (tier === 'low' || (yolo.active && touched.length === 0)) ? 'auto' : 'human';
 
   if (!TITLE.test(input.title)) {
