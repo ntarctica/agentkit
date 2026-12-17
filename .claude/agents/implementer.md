@@ -18,7 +18,7 @@ You implement one slice of a plan. The slice brief in your prompt is the whole t
 
 - Do not edit frozen tests or contract fixtures. If one is wrong, stop and report.
 - Do not push, open a pull request, merge, or change `.agentkit/pr.json` or `.agentkit/deps.json`. The agent that sent you ships the change.
-- Do not bypass hooks (`--no-verify`) or install packages that are not in `.agentkit/deps.json`.
+- Do not bypass hooks (`--no-verify`). Add or upgrade a dependency only by the add sequence in AGENTS.md, Dependencies: lock-only with scripts ignored, then `verbs/audit`, then install.
 - Do not start long-running servers without stopping them. Tests use timeouts.
 
 ## Stop and report
