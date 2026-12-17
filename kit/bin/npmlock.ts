@@ -1,9 +1,9 @@
 // Managed by agentkit. Do not edit.
-// npm: package.json and package-lock.json checks, lockfile packages, registry publish times and integrity.
+// npm: package.json and package-lock.json checks and lockfile packages. Registry lookups are in npmreg.ts.
 import { existsSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
-import type { CheckResult, DepsConfig, Locked } from './common.ts';
-import { CONFIG_REL, expand, fetchJson, inside, NotFound, pool, readCache, readJson, writeCache } from './common.ts';
+import type { CheckResult, Locked } from './common.ts';
+import { expand, inside, readJson } from './common.ts';
 import type { Manifest } from './npm.ts';
 import { FIELDS, isRegistrySpec, names, specAllowed } from './npm.ts';
 
@@ -23,19 +23,55 @@ function workspaces(root: string, pkg: RootManifest): Array<{ dir: string; manif
   return out;
 }
 
-export function check(root: string, cfg: DepsConfig | null): CheckResult {
+// Registry dependency names declared by the root manifest and its workspaces, in any dependency field.
+export function declared(root: string): string[] {
+  const pkg = readJson<RootManifest>(join(root, 'package.json'), root);
+  if (pkg === null) return [];
+  const out = new Set<string>();
+  for (const { manifest } of [{ dir: '', manifest: pkg as Manifest }, ...workspaces(root, pkg)]) {
+    for (const f of FIELDS) for (const [n, spec] of Object.entries(manifest[f] ?? {})) if (isRegistrySpec(String(spec))) out.add(n);
+  }
+  return [...out].sort();
+}
+
+// Root dependency fields of package.json that differ from the lockfile's root entry. Null: no lockfile.
+function stale(pkg: Manifest, lock: Lockfile | null): string[] | null {
+  const lockRoot = lock?.packages?.[''];
+  if (!lockRoot) return null;
+  const out = new Set<string>();
+  for (const f of FIELDS) {
+    const a = pkg[f] ?? {};
+    const b = lockRoot[f] ?? {};
+    for (const n of new Set([...Object.keys(a), ...Object.keys(b)])) if (a[n] !== b[n]) out.add(n);
+  }
+  return [...out].sort();
+}
+
+// False when a bare `npm install` would rewrite package-lock.json: no lockfile while dependencies are declared,
+// or a root dependency that differs from the lockfile.
+export function lockInSync(root: string): boolean {
+  let pkg: Manifest | null;
+  let lock: Lockfile | null;
+  try {
+    pkg = readJson<Manifest>(join(root, 'package.json'), root);
+    lock = readJson<Lockfile>(join(root, 'package-lock.json'), root);
+  } catch {
+    return false;
+  }
+  if (pkg === null) return true;
+  const diff = stale(pkg, lock);
+  if (diff === null) return names(pkg).length === 0;
+  return diff.length === 0;
+}
+
+export function check(root: string): CheckResult {
   const pkg = readJson<RootManifest>(join(root, 'package.json'), root);
   if (pkg === null) return { errors: [], manifest: false };
-  if (cfg === null) {
-    return { errors: [`${CONFIG_REL} missing; run \`node .agentkit/bin/deps.ts init\` and commit it`], manifest: true };
-  }
   const errors: string[] = [];
   // npm installs from npm-shrinkwrap.json in preference to package-lock.json; only the latter is verified.
   if (existsSync(join(root, 'npm-shrinkwrap.json'))) errors.push('npm-shrinkwrap.json is not supported; use package-lock.json');
-  const allow = new Set(cfg.npm.allow);
   for (const f of FIELDS) {
     for (const [name, spec] of Object.entries(pkg[f] ?? {})) {
-      if (!allow.has(name)) errors.push(`${name} (${f}) is not in ${CONFIG_REL} npm.allow`);
       if (!specAllowed(root, spec)) errors.push(`${name} (${f}): "${spec}" is not a registry package`);
     }
   }
@@ -48,14 +84,8 @@ export function check(root: string, cfg: DepsConfig | null): CheckResult {
   } else if (!lock.packages?.['']) {
     errors.push('package-lock.json: lockfileVersion 2 or 3 required; run `npm install` with npm 7 or later');
   } else {
-    const lockRoot = lock.packages[''];
-    const stale = new Set<string>();
-    for (const f of FIELDS) {
-      const a = pkg[f] ?? {};
-      const b = lockRoot[f] ?? {};
-      for (const n of new Set([...Object.keys(a), ...Object.keys(b)])) if (a[n] !== b[n]) stale.add(n);
-    }
-    if (stale.size) errors.push(`package-lock.json out of sync with package.json: ${[...stale].sort().join(', ')}; run \`npm install\``);
+    const diff = stale(pkg, lock) ?? [];
+    if (diff.length) errors.push(`package-lock.json out of sync with package.json: ${diff.join(', ')}; run \`npm install\``);
     for (const e of lockEntries(lock)) errors.push(...entryErrors(root, e));
     errors.push(...swapped(lock.packages, [{ dir: '', manifest: pkg }, ...members]));
     for (const [key, e] of Object.entries(lock.packages)) {
@@ -77,6 +107,7 @@ interface LockEntry {
   integrity?: string;
   inBundle?: boolean;
   bundleDependencies?: string[] | boolean;
+  hasInstallScript?: boolean;
 }
 type Lockfile = { packages?: Record<string, LockEntry & Manifest> };
 
@@ -115,26 +146,29 @@ function parentKey(key: string): string | null {
 
 // inBundle is trusted only for an entry nested in another package, without its own resolved, whose nearest
 // non-bundled ancestor lists it (or its bundled parent) in bundleDependencies. npm decides by that list and
-// ignores inBundle: an entry the list does not name is downloaded.
-function isBundled(packages: Record<string, LockEntry>, key: string, entry: LockEntry): boolean {
-  if (!entry.inBundle || entry.resolved !== undefined) return false;
+// ignores inBundle: an entry the list does not name is downloaded. Returns that ancestor's key and the install
+// name it lists; the audit checks the same claim against the ancestor's registry document.
+function bundlerOf(packages: Record<string, LockEntry>, key: string, entry: LockEntry): { key: string; child: string } | null {
+  if (!entry.inBundle || entry.resolved !== undefined) return null;
   let child = key;
   for (let parent = parentKey(key); parent !== null; child = parent, parent = parentKey(parent)) {
     const p = packages[parent];
-    if (p === undefined) return false;
+    if (p === undefined) return null;
     if (p.inBundle) continue;
     const listed = p.bundleDependencies;
-    if (listed === true) return true;
-    return Array.isArray(listed) && listed.includes(installName(child));
+    const name = installName(child);
+    if (listed === true || (Array.isArray(listed) && listed.includes(name))) return { key: parent, child: name };
+    return null;
   }
-  return false;
+  return null;
 }
 
 interface Installed {
   key: string;
   name: string;
-  entry: LockEntry;
+  entry: LockEntry & Manifest;
   bundled: boolean;
+  bundler: { key: string; child: string } | null;
 }
 
 // Installed entries: everything under node_modules/ except links. The root and workspace directories have no
@@ -144,7 +178,8 @@ function lockEntries(lock: Lockfile | null): Installed[] {
   const out: Installed[] = [];
   for (const [key, entry] of Object.entries(packages)) {
     if (!key.includes(NM) || entry.link) continue;
-    out.push({ key, name: entry.name ?? installName(key), entry, bundled: isBundled(packages, key, entry) });
+    const bundler = bundlerOf(packages, key, entry);
+    out.push({ key, name: entry.name ?? installName(key), entry, bundled: bundler !== null, bundler });
   }
   return out;
 }
@@ -193,56 +228,39 @@ function entryErrors(root: string, { key, name, entry: e, bundled }: Installed):
   return errors;
 }
 
-// Registry packages in the lockfile, by real name. Entries resolved from file: paths are local and skipped;
+// Registry packages in a lockfile, by real name. Entries resolved from file: paths are local and skipped;
 // check() rejects every other non-registry source before audit runs.
-export function locked(root: string): Locked[] {
-  const lock = readJson<Lockfile>(join(root, 'package-lock.json'), root);
+export function lockedFrom(lock: Lockfile | null): Locked[] {
+  const packages = lock?.packages ?? {};
   const seen = new Map<string, Locked>();
-  for (const { name, entry, bundled } of lockEntries(lock)) {
+  for (const { name, entry, bundled, bundler } of lockEntries(lock)) {
     if (!entry.version || isLocal(entry)) continue;
     const digest = sha512(entry.integrity);
+    const parent = bundler ? packages[bundler.key] : undefined;
     seen.set(`${name}@${entry.version} ${digest} ${bundled}`, {
       ecosystem: 'npm',
       name,
       version: entry.version,
       digest,
       bundled,
+      ...(bundler && parent
+        ? { bundler: { name: parent.name ?? installName(bundler.key), version: String(parent.version), child: bundler.child } }
+        : {}),
+      installScript: entry.hasInstallScript === true,
+      deps: { ...(entry.dependencies ?? {}), ...(entry.optionalDependencies ?? {}) },
     });
   }
   return [...seen.values()];
 }
 
-export interface RegistryInfo {
-  times: Map<string, string>; // name@version -> ISO publish time
-  integrity: Map<string, string>; // name@version -> sha512 SRI of the published tarball
-}
+export const locked = (root: string): Locked[] => lockedFrom(readJson<Lockfile>(join(root, 'package-lock.json'), root));
 
-// From the registry's package document. Both are immutable per version, so cached entries never expire.
-// A name is refetched while any of its locked versions lacks either value.
-export async function registryInfo(root: string, pkgs: Locked[]): Promise<RegistryInfo> {
-  const base = (process.env.AGENTKIT_NPM_REGISTRY ?? REGISTRY).replace(/\/$/, '');
-  const times = readCache(root, 'npm-times.json');
-  const integrity = readCache(root, 'npm-integrity.json');
-  const has = (id: string) => times[id] && integrity[id];
-  // Bundled packages ship inside their parent's tarball: nothing to look up.
-  const missing = [...new Set(pkgs.filter((p) => !p.bundled && !has(`${p.name}@${p.version}`)).map((p) => p.name))];
-  await pool(missing, 8, async (name) => {
-    let doc: { time?: Record<string, string>; versions?: Record<string, { dist?: { integrity?: string } }> };
-    try {
-      doc = (await fetchJson(`${base}/${name.replaceAll('/', '%2f')}`)) as typeof doc;
-    } catch (e) {
-      if (e instanceof NotFound) return;
-      throw e;
-    }
-    for (const [v, t] of Object.entries(doc.time ?? {})) if (v !== 'created' && v !== 'modified') times[`${name}@${v}`] = t;
-    for (const [v, meta] of Object.entries(doc.versions ?? {})) {
-      const d = sha512(meta.dist?.integrity);
-      if (d) integrity[`${name}@${v}`] = d;
-    }
-  });
-  if (missing.length) {
-    writeCache(root, 'npm-times.json', times);
-    writeCache(root, 'npm-integrity.json', integrity);
+// The base lockfile's packages; null when the text is absent or not a lockfile.
+export function lockedText(text: string | null): Locked[] | null {
+  if (text === null) return null;
+  try {
+    return lockedFrom(JSON.parse(text) as Lockfile);
+  } catch {
+    return null;
   }
-  return { times: new Map(Object.entries(times)), integrity: new Map(Object.entries(integrity)) };
 }

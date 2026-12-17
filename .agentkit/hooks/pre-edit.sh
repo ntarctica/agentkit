@@ -1,7 +1,7 @@
 #!/bin/sh
 # Managed by agentkit. Do not edit.
 # Claude Code PreToolUse hook (Edit|Write|MultiEdit): deny package.json and Cargo.toml edits that add
-# a dependency outside .agentkit/deps.json. Accelerator only. The gate is `deps.ts check` in git hooks and CI.
+# a non-registry source. Accelerator only. The gate is `deps.ts check` in git hooks and CI.
 cd "${CLAUDE_PROJECT_DIR:-$(dirname "$0")/../..}" || exit 0
 
 if command -v node >/dev/null 2>&1; then

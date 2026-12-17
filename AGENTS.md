@@ -12,7 +12,7 @@ Run only these. Do not call stack tools (npm, cargo, pytest, go) directly unless
 | `verbs/check` | Fast gate: format check, lint, typecheck, unit tests. Target <60s. |
 | `verbs/test` | Full test suite. |
 | `verbs/contract` | Boundary suite: API contracts, golden fixtures, differential tests. Implementation-independent. With `CONTRACT_SHARD=k/n`, run only shard k of n. |
-| `verbs/audit` | Dependency allowlist, known vulnerabilities, release age. Needs network. |
+| `verbs/audit` | Dependency rules: known vulnerabilities, release age, trust signals, new packages. Needs network. |
 | `verbs/build` | Production build. |
 | `verbs/run` | Run locally. |
 
@@ -52,7 +52,7 @@ Plans are session-scoped. Do not commit plan files. Durable decisions go in `.ag
 | Unit | `verbs/check` | One module. No network, no real services. Fast. |
 | Integration | `verbs/test` | Real filesystem, processes, databases, services. |
 | Boundary | `verbs/contract` | Behavior seen by users and other systems. |
-| Security | `verbs/audit` | Dependencies: allowlist, advisories, release age. |
+| Security | `verbs/audit` | Dependencies: advisories, release age, trust signals, new packages. |
 
 - Test new behavior at the lowest layer that observes it.
 - A bug fix starts with a test that fails before the fix.
@@ -62,12 +62,12 @@ Plans are session-scoped. Do not commit plan files. Durable decisions go in `.ag
 ## Dependencies
 
 - Write small utilities in the project. Add a package only for substantial, hard-to-get-right functionality.
-- A package must be widely used, actively maintained and listed in `.agentkit/deps.json`: npm packages under `npm.allow`, crates under `cargo.allow`.
-- Only the user edits `.agentkit/deps.json`. To request a package, give its name, purpose, downloads, last release date and the in-project alternative.
-- npm: install from the lockfile (`npm ci`). Run packages with `npx` only when installed or allowlisted.
-- Cargo: crates.io only. No `git`, alternate `registry` or out-of-repo `path` dependencies. `cargo add` and `cargo install` follow `cargo.allow`.
-- Hooks deny `package.json` and `Cargo.toml` edits that add an unlisted dependency.
-- Audit exceptions need an ecosystem (`npm` or `cargo`), a reason and an expiry date.
+- Add or upgrade an npm package in three steps: `npm install <pkg> --package-lock-only --ignore-scripts`, then `verbs/audit`, then `npm ci`. Hooks deny other installs that change the lockfile.
+- Cargo: `cargo add <crate>`, then `verbs/audit` before building. crates.io only: no `git`, alternate `registry` or out-of-repo `path` dependencies. No global installs.
+- Run packages with `npx` only when installed or in the lockfile.
+- `verbs/audit` compares the lockfile with the base branch. It rejects: a malicious package; a new advisory on a changed version; a changed version younger than `minReleaseAgeDays` (7), unless an advisory for the version in use names it as the fix; an npm upgrade that drops provenance or adds an install script; a new direct dependency younger than 90 days or under 10,000 weekly downloads.
+- On rejection, try the version the audit suggests, or write the code in the project. No person needs to approve a dependency that passes.
+- Only the human adds exceptions to `.agentkit/deps.json`: an ecosystem (`npm` or `cargo`), a reason and an expiry date.
 - Hooks and CI run `node .agentkit/bin/deps.ts check`, which needs Node from `mise.toml`. Exclude `.agentkit/` from project linters.
 
 ## Code shape
@@ -109,11 +109,11 @@ agentkit: CLI that syncs agent harness files into projects and runs evals.
 - Strict ownership: managed files are overwritten on sync, never merged. Project content lives in project-owned files.
 - AGENTS.md is canonical. Tool files (CLAUDE.md, skills, settings) are generated from kit + overlays.
 - Gates are deterministic: git hooks and CI call verbs. Tool-specific hooks are accelerators only.
-- Dependency policy is enforced by managed `.agentkit/bin/deps.ts`, called from managed hooks and CI, not from project verbs. Allowlist is project-owned `.agentkit/deps.json`.
+- Dependency policy is enforced by managed `.agentkit/bin/deps.ts`, called from managed hooks and CI, not from project verbs. No allowlist: the audit applies automatic rules against the base lockfile (advisories, release age with an exemption for advisory fixes, npm provenance and install scripts, age and downloads of new direct dependencies) and suggests an older passing version. Project-owned `.agentkit/deps.json` holds only `minReleaseAgeDays` and exceptions, which a person adds; no rule needs one to make progress.
 - Cargo support parses Cargo.toml and Cargo.lock in `deps.ts` (own TOML subset parser). Hooks never require `cargo`; CI adds `cargo metadata --locked`.
 - Eval trials from the CLI default to containers: setup on the default network, agent on an internal network behind the registry/egress proxy, grader with no network. The library `runEval` defaults to host.
 - Agents ship through PRs as a GitHub App bot. The required `pr-policy` check computes the risk tier from `.agentkit/pr.json` rules (agent may raise, never lower); low risk auto-merges by squash, high risk needs a human approval. Every PR carries a verified review record with one recheck of fixes.
-- Pull requests run only the cheap `checks` job (verify, deps, shape, cargo lockfile, `verbs/check`, Vale) and the required `gate` summary (`if: always()`, fails unless `checks` succeeded). `verbs/contract` and `verbs/audit` run in the pre-push hook, which `agentkit sync` installs (`core.hooksPath`) and Claude Code may not bypass (`--no-verify` is denied). They run in GitHub Actions only on manual dispatch (`agentkit-full.yml`, sharded by `ci.contractShards`, passed as `CONTRACT_SHARD=k/n`). Tradeoff: no independent CI run of contract or audit per PR. This is an owner decision against the deterministic-gates rule above, for minutes. A push without the hook (another agent or a person with `--no-verify`, a clone without `agentkit sync`, a web edit) reaches `gate` with contract and audit never run. Linux-only failures, merge skew and new advisories surface only when someone runs the full suite. Required checks are `gate` and `pr-policy`.
+- Pull requests run only the cheap `checks` job (verify, deps, the dependency audit when dependency files change, shape, cargo lockfile, `verbs/check`, Vale) and the required `gate` summary (`if: always()`, fails unless `checks` succeeded). `verbs/contract` and `verbs/audit` run in the pre-push hook, which `agentkit sync` installs (`core.hooksPath`) and Claude Code may not bypass (`--no-verify` is denied). They run in GitHub Actions only on manual dispatch (`agentkit-full.yml`, sharded by `ci.contractShards`, passed as `CONTRACT_SHARD=k/n`). Tradeoff: no independent CI run of contract or audit per PR. This is an owner decision against the deterministic-gates rule above, for minutes. A push without the hook (another agent or a person with `--no-verify`, a clone without `agentkit sync`, a web edit) reaches `gate` with contract and audit never run. Linux-only failures, merge skew and new advisories on unchanged dependencies surface only when someone runs the full suite. A PR that changes dependency files runs `deps.ts audit --changed` in `checks` against the PR's base commit; a registry or OSV outage then fails `checks`. Required checks are `gate` and `pr-policy`.
 - CI is three workflows. `agentkit.yml` runs only on pull_request opened, synchronize and reopened, one run per PR at a time. Metadata events start no code workflow, so they create no skipped `gate`, which would count as passing, and the head commit's result stands. `agentkit-policy.yml` runs pr-policy on every PR event and review. `agentkit-full.yml` runs only on workflow_dispatch. No run on push to main or on a schedule. Changing a PR's base branch (`edited`) does not re-run `checks`; push a commit or close and reopen.
 - Contributor context: in a repository with 50 or more merged PRs, a PR whose contributor (author, or the assignees of a bot PR, recorded by `pr create` from the user's own token) is a non-owner with fewer than 3 merged PRs or none in 90 days is high risk, ignores yolo, and needs an owner's approval and a `Catch-up:` line. Thresholds are constants in code. Facts come from one REST search and, for established repositories, one GraphQL search query; unreadable facts fail closed. Tradeoff: the assignee is trusted, so it catches mistakes, not an agent naming someone else.
 - Six workflows: `plan`, `execute`, `review`, `ship`, `migrate`, `retro`. One approval per change, only when the plan is high risk. Tradeoff: a low-risk plan that should have been high risk is caught by `review` and `pr-policy`, not before the code is written. One implementer on the session's model: model quality matters more than agent count, and tiers tied the harness to one vendor's model names.

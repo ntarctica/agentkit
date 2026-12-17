@@ -1,9 +1,9 @@
 // Managed by agentkit. Do not edit.
-// Cargo: workspace manifests, dependency sources, Cargo.lock, crates.io publish times and yank status.
+// Cargo: workspace manifests, dependency sources and Cargo.lock. Registry lookups are in crates.ts.
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
-import type { CheckResult, DepsConfig, Locked } from './common.ts';
-import { CONFIG_REL, expand, fetchJson, fetchText, inside, NotFound, pool, readCache, sleep, writeCache } from './common.ts';
+import type { CheckResult, Locked } from './common.ts';
+import { expand, inside } from './common.ts';
 import type { Verdict } from './npm.ts';
 import type { TomlTable, TomlValue } from './toml.ts';
 import { parseToml, TomlError } from './toml.ts';
@@ -130,10 +130,15 @@ export function seed(root: string): string[] {
   ].sort();
 }
 
-function lockPackages(root: string): Array<{ name: string; version: string; source?: string; checksum?: string }> | null {
+type LockPackage = { name: string; version: string; source?: string; checksum?: string };
+
+function lockPackages(root: string): LockPackage[] | null {
   const path = join(root, 'Cargo.lock');
   if (!existsSync(path)) return null;
-  const doc = parseFile(root, path);
+  return lockPackagesOf(parseFile(root, path));
+}
+
+function lockPackagesOf(doc: TomlTable): LockPackage[] {
   const pkgs = Array.isArray(doc.package) ? doc.package : [];
   return pkgs.filter(isTable).map((p) => ({
     name: String(p.name),
@@ -143,7 +148,7 @@ function lockPackages(root: string): Array<{ name: string; version: string; sour
   }));
 }
 
-export function check(root: string, cfg: DepsConfig | null): CheckResult {
+export function check(root: string): CheckResult {
   if (!existsSync(join(root, 'Cargo.toml'))) return { errors: [], manifest: false };
   let deps: Array<CargoDep & { manifest: string }>;
   let lock: ReturnType<typeof lockPackages>;
@@ -156,18 +161,12 @@ export function check(root: string, cfg: DepsConfig | null): CheckResult {
     if (e instanceof ManifestError) return { errors: [e.message], manifest: true };
     throw e;
   }
-  const init = '`node .agentkit/bin/deps.ts init`';
-  if (cfg === null) return { errors: [`${CONFIG_REL} missing; run ${init} and commit it`], manifest: true };
-  if (cfg.cargo === undefined) return { errors: [`${CONFIG_REL} has no cargo section; run ${init} and commit it`], manifest: true };
-
   const errors: string[] = [];
-  const allow = new Set(cfg.cargo.allow);
   const where = (d: CargoDep & { manifest: string }) => `(${d.manifest} ${d.table})`;
   for (const d of deps) {
     if (d.source === 'git') errors.push(`${d.name} ${where(d)}: git source "${d.detail}" is not allowed`);
     else if (d.source === 'registry-alt') errors.push(`${d.name} ${where(d)}: registry "${d.detail}" is not allowed; crates.io only`);
     else if (d.source === 'path' && d.outside) errors.push(`${d.name} ${where(d)}: path "${d.detail}" is outside the repository`);
-    if (d.source !== 'path' && !allow.has(d.name)) errors.push(`${d.name} ${where(d)} is not in ${CONFIG_REL} cargo.allow`);
   }
 
   for (const p of lock ?? []) {
@@ -193,9 +192,9 @@ export function check(root: string, cfg: DepsConfig | null): CheckResult {
   return { errors, manifest: true };
 }
 
-export function locked(root: string): Locked[] {
+function lockedFrom(pkgs: LockPackage[]): Locked[] {
   const seen = new Map<string, Locked>();
-  for (const p of lockPackages(root) ?? []) {
+  for (const p of pkgs) {
     if (p.source && CRATES_IO.test(p.source)) {
       seen.set(`${p.name}@${p.version}`, { ecosystem: 'cargo', name: p.name, version: p.version, digest: p.checksum });
     }
@@ -203,97 +202,30 @@ export function locked(root: string): Locked[] {
   return [...seen.values()];
 }
 
-// crates.io asks clients for at most one API request per second. Mirrors set via env are not throttled.
-function apiInterval(base: string): number {
-  if (process.env.AGENTKIT_CRATES_INTERVAL_MS) return Number(process.env.AGENTKIT_CRATES_INTERVAL_MS);
-  return new URL(base).hostname === 'crates.io' ? 1000 : 0;
-}
+export const locked = (root: string): Locked[] => lockedFrom(lockPackages(root) ?? []);
 
-// name@version -> ISO publish time. Cached forever; fetched one crate at a time.
-export async function publishTimes(root: string, pkgs: Locked[]): Promise<Map<string, string>> {
-  const base = (process.env.AGENTKIT_CRATES_API ?? 'https://crates.io').replace(/\/$/, '');
-  const cache = readCache(root, 'crates-times.json');
-  const missing = [...new Set(pkgs.filter((p) => !cache[`${p.name}@${p.version}`]).map((p) => p.name))];
-  const interval = apiInterval(base);
-  for (const [n, name] of missing.entries()) {
-    if (n > 0 && interval > 0) await sleep(interval);
-    let doc: { versions?: Array<{ num: string; created_at: string }> };
-    try {
-      doc = (await fetchJson(`${base}/api/v1/crates/${encodeURIComponent(name)}`)) as typeof doc;
-    } catch (e) {
-      if (e instanceof NotFound) continue;
-      throw e;
-    }
-    for (const v of doc.versions ?? []) cache[`${name}@${v.num}`] = v.created_at;
+// The base Cargo.lock's crates.io packages; null when the text is absent or does not parse.
+export function lockedText(text: string | null): Locked[] | null {
+  if (text === null) return null;
+  try {
+    return lockedFrom(lockPackagesOf(parseToml(text)));
+  } catch {
+    return null;
   }
-  if (missing.length) writeCache(root, 'crates-times.json', cache);
-  return new Map(Object.entries(cache));
 }
 
-export function sparsePath(name: string): string {
-  const n = name.toLowerCase();
-  if (n.length === 1) return `1/${n}`;
-  if (n.length === 2) return `2/${n}`;
-  if (n.length === 3) return `3/${n[0]}/${n}`;
-  return `${n.slice(0, 2)}/${n.slice(2, 4)}/${n}`;
-}
-
-export interface IndexEntry {
-  yanked: boolean;
-  cksum: string; // sha256 of the .crate file
-}
-
-// name@version -> sparse index entry. Fetched every run: a version can be yanked after it was published.
-export async function indexEntries(pkgs: Locked[]): Promise<Map<string, IndexEntry>> {
-  const base = (process.env.AGENTKIT_CRATES_INDEX ?? 'https://index.crates.io').replace(/\/$/, '');
-  const out = new Map<string, IndexEntry>();
-  await pool([...new Set(pkgs.map((p) => p.name))], 8, async (name) => {
-    let text: string;
-    try {
-      text = await fetchText(`${base}/${sparsePath(name)}`);
-    } catch (e) {
-      if (e instanceof NotFound) return;
-      throw e;
-    }
-    for (const line of text.split('\n')) {
-      if (!line.trim()) continue;
-      const e = JSON.parse(line) as { vers: string; yanked?: boolean; cksum?: string };
-      out.set(`${name}@${e.vers}`, { yanked: e.yanked === true, cksum: String(e.cksum ?? '') });
-    }
-  });
-  return out;
+// Registry crates declared directly in any manifest of the workspace, by real name.
+export function declared(root: string): string[] {
+  return seed(root);
 }
 
 // ---- shell verdicts ----
 
-const VALUE_FLAGS = new Set([
-  '-F',
-  '--features',
-  '--rename',
-  '-p',
-  '--package',
-  '--target',
-  '--target-dir',
-  '--manifest-path',
-  '--lockfile-path',
-  '--version',
-  '--vers',
-  '--root',
-  '--bin',
-  '--example',
-  '--profile',
-  '-j',
-  '--jobs',
-  '--branch',
-  '--tag',
-  '--rev',
-  '--config',
-  '--color',
-  '-Z',
-]);
 const SOURCE_FLAGS = ['--git', '--path', '--registry', '--index'];
 
-export function shellVerdict(rest: string[], allow: Set<string>): Verdict {
+// `cargo add` of a crates.io crate is allowed; the audit checks what lands in Cargo.lock. `cargo install`
+// is a global install and is denied, as are git, path and alternate registry sources.
+export function shellVerdict(rest: string[]): Verdict {
   // Toolchain override (+nightly) and global flags precede the subcommand.
   let i = 0;
   while (i < rest.length && (rest[i].startsWith('+') || rest[i].startsWith('-'))) i++;
@@ -303,19 +235,8 @@ export function shellVerdict(rest: string[], allow: Set<string>): Verdict {
   if (args.some((a) => SOURCE_FLAGS.some((f) => a === f || a.startsWith(`${f}=`)))) {
     return { deny: 'cargo git, path and alternate registry sources are blocked; crates.io only.' };
   }
-  if (sub === 'install' && args.includes('--list')) return null;
-  for (let j = 0; j < args.length; j++) {
-    const a = args[j];
-    if (a === '--') break;
-    if (VALUE_FLAGS.has(a)) {
-      j++;
-      continue;
-    }
-    if (a.startsWith('-')) continue;
-    const name = a.split('@')[0];
-    if (!allow.has(name)) {
-      return { deny: `${name} is not in ${CONFIG_REL} cargo.allow. Ask the user to approve it; do not edit that file.` };
-    }
+  if (sub === 'install' && !args.includes('--list')) {
+    return { deny: 'global installs are blocked (cargo install); add the crate to the project instead.' };
   }
   return null;
 }

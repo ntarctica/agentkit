@@ -38,12 +38,29 @@ jobs:
           if [ -f bin/agentkit.js ] && grep -q '"name": "agentkit"' package.json 2>/dev/null; then
             node bin/agentkit.js verify
           else
-            mise x node@lts -- npx -y github:ntarctica/agentkit#095e1b6fe713a712ccab34c69e7f6481cf7717bb verify
+            mise x node@lts -- npx -y github:ntarctica/agentkit#bb83d1e439a78c14ef168b4e840512e56aa18a56 verify
           fi
       - name: dependency policy
         run: |
           if [ -f package.json ] || [ -f Cargo.toml ]; then
             mise x node@lts -- node .agentkit/bin/deps.ts check
+          fi
+      # Network: OSV and the registries. Calls deps.ts directly, not the audit verb, so a stub cannot skip it.
+      # Pull requests: only when a manifest, lockfile, .npmrc, .cargo config or deps.json differs from the
+      # base. The checkout is shallow, so the base commit is fetched first. Unreachable services fail (exit 2).
+      - name: dependency audit
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -f package.json ] || [ -f Cargo.toml ]; then
+            if [ -n "$BASE_SHA" ]; then
+              git fetch --no-tags --depth=1 origin "$BASE_SHA"
+              AGENTKIT_BASE=$(git merge-base "$BASE_SHA" HEAD 2>/dev/null || echo "$BASE_SHA")
+              export AGENTKIT_BASE
+              mise x node@lts -- node .agentkit/bin/deps.ts audit --changed
+            else
+              mise x node@lts -- node .agentkit/bin/deps.ts audit
+            fi
           fi
       - name: code shape
         run: |

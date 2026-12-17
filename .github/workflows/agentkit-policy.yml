@@ -40,5 +40,5 @@ jobs:
           if [ -f bin/agentkit.js ] && grep -q '"name": "agentkit"' package.json 2>/dev/null; then
             node bin/agentkit.js pr-policy
           else
-            mise x node@lts -- npx -y github:ntarctica/agentkit#095e1b6fe713a712ccab34c69e7f6481cf7717bb pr-policy
+            mise x node@lts -- npx -y github:ntarctica/agentkit#bb83d1e439a78c14ef168b4e840512e56aa18a56 pr-policy
           fi

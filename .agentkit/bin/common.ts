@@ -5,14 +5,17 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 export const CONFIG_REL = '.agentkit/deps.json';
 export const STATE_REL = '.agentkit/.state';
-export const POLICY = `Dependency policy: ${CONFIG_REL} (AGENTS.md, Dependencies).`;
+export const POLICY = `Dependency policy: AGENTS.md, Dependencies. Exceptions: ${CONFIG_REL}, added by a person.`;
 export const DAY_MS = 86_400_000;
 
 export type Ecosystem = 'npm' | 'cargo';
+export const OSV_ECOSYSTEM: Record<Ecosystem, string> = { npm: 'npm', cargo: 'crates.io' };
+
+export const EXCEPTION_KINDS = ['vuln', 'young', 'yanked', 'trust', 'new'] as const;
 
 export interface Exception {
   ecosystem?: Ecosystem; // default 'npm'
-  kind: 'vuln' | 'young' | 'yanked';
+  kind: (typeof EXCEPTION_KINDS)[number];
   package: string;
   version: string;
   id?: string;
@@ -20,12 +23,13 @@ export interface Exception {
   expires: string;
 }
 
+// npm.allow and cargo.allow from the allowlist era may still be present; they are not read.
 export interface DepsConfig {
-  npm: { allow: string[] };
-  cargo?: { allow: string[] };
   minReleaseAgeDays: number;
   exceptions: Exception[];
 }
+
+export const DEFAULT_CONFIG: DepsConfig = { minReleaseAgeDays: 7, exceptions: [] };
 
 // One resolved package from a lockfile.
 export interface Locked {
@@ -34,6 +38,10 @@ export interface Locked {
   version: string;
   digest?: string; // npm: sha512 SRI from the lockfile; cargo: Cargo.lock sha256 checksum
   bundled?: boolean; // npm: shipped inside its parent's tarball, so the lockfile has no integrity for it
+  // npm, bundled: the nearest non-bundled ancestor and the install name it must list in bundleDependencies.
+  bundler?: { name: string; version: string; child: string };
+  installScript?: boolean; // npm: hasInstallScript in the lockfile entry
+  deps?: Record<string, string>; // npm: dependencies and optionalDependencies of the lockfile entry
 }
 
 export interface CheckResult {
@@ -59,33 +67,28 @@ export function writeJson(path: string, value: unknown, pretty = true): void {
   writeFileSync(path, `${pretty ? JSON.stringify(value, null, 2) : JSON.stringify(value)}\n`);
 }
 
-const isStringList = (v: unknown): v is string[] => Array.isArray(v) && v.every((n) => typeof n === 'string');
+const validException = (e: Exception) =>
+  (e.ecosystem === undefined || e.ecosystem === 'npm' || e.ecosystem === 'cargo') &&
+  EXCEPTION_KINDS.includes(e.kind) &&
+  typeof e.package === 'string' &&
+  typeof e.version === 'string' &&
+  typeof e.reason === 'string' &&
+  e.reason.length > 0 &&
+  !Number.isNaN(Date.parse(e.expires)) &&
+  (e.kind !== 'vuln' || typeof e.id === 'string');
 
-export function loadConfig(root: string): DepsConfig | null {
-  const cfg = readJson<DepsConfig>(join(root, CONFIG_REL), root);
-  if (cfg === null) return null;
-  const ok =
-    isStringList(cfg.npm?.allow) &&
-    (cfg.cargo === undefined || isStringList(cfg.cargo.allow)) &&
-    typeof cfg.minReleaseAgeDays === 'number' &&
-    Array.isArray(cfg.exceptions) &&
-    cfg.exceptions.every(
-      (e) =>
-        (e.ecosystem === undefined || e.ecosystem === 'npm' || e.ecosystem === 'cargo') &&
-        (e.kind === 'vuln' || e.kind === 'young' || e.kind === 'yanked') &&
-        typeof e.package === 'string' &&
-        typeof e.version === 'string' &&
-        typeof e.reason === 'string' &&
-        e.reason.length > 0 &&
-        !Number.isNaN(Date.parse(e.expires)) &&
-        (e.kind !== 'vuln' || typeof e.id === 'string'),
-    );
-  if (!ok) {
+// A missing file means the defaults. Unknown keys, including the old allowlists, are ignored.
+export function loadConfig(root: string): DepsConfig {
+  const cfg = readJson<Partial<DepsConfig>>(join(root, CONFIG_REL), root);
+  if (cfg === null) return { ...DEFAULT_CONFIG };
+  const minReleaseAgeDays = cfg.minReleaseAgeDays ?? DEFAULT_CONFIG.minReleaseAgeDays;
+  const exceptions = cfg.exceptions ?? [];
+  if (typeof minReleaseAgeDays !== 'number' || !Array.isArray(exceptions) || !exceptions.every(validException)) {
     throw new Error(
-      `${CONFIG_REL}: expected {npm:{allow:string[]}, cargo?:{allow:string[]}, minReleaseAgeDays:number, exceptions:[{ecosystem?,kind,package,version,id?,reason,expires}]}`,
+      `${CONFIG_REL}: expected {minReleaseAgeDays?:number, exceptions?:[{ecosystem?,kind:${EXCEPTION_KINDS.join('|')},package,version,id?,reason,expires}]}`,
     );
   }
-  return cfg;
+  return { minReleaseAgeDays, exceptions };
 }
 
 // True when `target` resolves to a path strictly inside `root`.
@@ -117,32 +120,11 @@ export async function fetchText(url: string): Promise<string> {
   return (await request(url)).text();
 }
 
-const OSV_ECOSYSTEM: Record<Ecosystem, string> = { npm: 'npm', cargo: 'crates.io' };
-
-export const key = (p: Locked) => `${p.ecosystem}:${p.name}@${p.version}`;
-
-export async function osvVulns(pkgs: Locked[]): Promise<Map<string, string[]>> {
-  const base = (process.env.AGENTKIT_OSV_URL ?? 'https://api.osv.dev').replace(/\/$/, '');
-  const out = new Map<string, string[]>();
-  for (let i = 0; i < pkgs.length; i += 1000) {
-    const batch = pkgs.slice(i, i + 1000);
-    const body = JSON.stringify({
-      queries: batch.map((p) => ({ package: { name: p.name, ecosystem: OSV_ECOSYSTEM[p.ecosystem] }, version: p.version })),
-    });
-    const res = (await fetchJson(`${base}/v1/querybatch`, { method: 'POST', body, headers: { 'content-type': 'application/json' } })) as {
-      results?: Array<{ vulns?: Array<{ id: string }> }>;
-    };
-    batch.forEach((p, j) => {
-      const ids = res.results?.[j]?.vulns?.map((v) => v.id) ?? [];
-      if (ids.length) out.set(key(p), ids);
-    });
-  }
-  return out;
-}
+export const key = (p: Pick<Locked, 'ecosystem' | 'name' | 'version'>) => `${p.ecosystem}:${p.name}@${p.version}`;
 
 // Registry caches: name@version -> immutable value (publish time, integrity), so entries never expire.
 // Under CI they are neither read nor written: a committed cache must not feed the gate.
-const inCi = () => Boolean(process.env.CI);
+export const inCi = () => Boolean(process.env.CI);
 
 export function readCache(root: string, file: string): Record<string, string> {
   if (inCi()) return {};

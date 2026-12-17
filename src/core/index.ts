@@ -71,10 +71,13 @@ export async function init(dir: string, opts: SyncOptions = {}): Promise<SyncRes
     });
   }
   const result = await sync(root, opts);
-  // The allowlist is seeded by the rendered deps.ts so its format has one implementation.
-  if (!opts.dryRun && !(await exists(join(root, DEPS_CONFIG)))) {
+  // The rendered deps.ts writes deps.json and the npm .npmrc, so their formats have one implementation.
+  const needsConfig = !(await exists(join(root, DEPS_CONFIG)));
+  const needsNpmrc = (await exists(join(root, 'package.json'))) && !(await exists(join(root, '.npmrc')));
+  if (!opts.dryRun && (needsConfig || needsNpmrc)) {
     await execFileP(process.execPath, [join(root, DEPS_SCRIPT), 'init'], { cwd: root });
-    created.push(DEPS_CONFIG);
+    if (needsConfig) created.push(DEPS_CONFIG);
+    if (needsNpmrc) created.push('.npmrc');
   }
   if (!opts.dryRun && !(await exists(join(root, SHAPE_CONFIG)))) {
     await execFileP(process.execPath, [join(root, SHAPE_SCRIPT), 'init'], { cwd: root });
@@ -266,6 +269,23 @@ async function lintWarnings(root: string): Promise<string[]> {
   return out;
 }
 
+// Dependency settings from before the automatic rules, and an npm project without a release-age floor.
+async function depsWarnings(root: string): Promise<string[]> {
+  const out: string[] = [];
+  try {
+    const cfg: unknown = JSON.parse((await readOptional(join(root, DEPS_CONFIG))) ?? '{}');
+    if (isObj(cfg) && (cfg.npm !== undefined || cfg.cargo !== undefined)) {
+      out.push(`${DEPS_CONFIG}: npm.allow and cargo.allow are no longer read; remove them`);
+    }
+  } catch {
+    out.push(`${DEPS_CONFIG}: invalid JSON`);
+  }
+  if ((await exists(join(root, 'package.json'))) && !/^\s*min-release-age\s*=/m.test((await readOptional(join(root, '.npmrc'))) ?? '')) {
+    out.push('.npmrc: add min-release-age=7 so npm resolves only releases older than 7 days');
+  }
+  return out;
+}
+
 // Drift is computed only for managed projects; an unmanaged project reports none.
 export async function status(dir: string): Promise<ProjectStatus> {
   const root = resolve(dir);
@@ -282,7 +302,7 @@ export async function status(dir: string): Promise<ProjectStatus> {
     current: lock !== null && drift.length === 0,
     drift,
     verbs,
-    lint: await lintWarnings(root),
+    lint: [...(await lintWarnings(root)), ...(await depsWarnings(root))],
   };
 }
 
