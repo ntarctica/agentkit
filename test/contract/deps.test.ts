@@ -2,6 +2,7 @@
 // the Claude Code PreToolUse hook, git hooks, the stop gate, and rendered kit files.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmod, mkdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -47,14 +48,19 @@ type DepMap = Record<string, string>;
 
 const REGISTRY = 'https://registry.npmjs.org';
 // Deterministic fake sha512 SRI; the fake registry serves the same value.
-const integrityOf = (name: string, version: string) => `sha512-${Buffer.from(`${name}@${version}`).toString('base64')}`;
+const integrityOf = (name: string, version: string) => `sha512-${createHash('sha512').update(`${name}@${version}`).digest('base64')}`;
 const tarball = (name: string, version: string) => `${REGISTRY}/${name}/-/${name.split('/').pop()}-${version}.tgz`;
 const lockEntry = (name: string, version: string) => ({ version, resolved: tarball(name, version), integrity: integrityOf(name, version) });
 
 // package.json plus a v3 lockfile with the given non-root entries, keyed by lockfile path.
-async function writeLock(dir: string, dependencies: DepMap, entries: Record<string, unknown>): Promise<void> {
-  await writeFile(join(dir, 'package.json'), json({ name: 'p', version: '1.0.0', dependencies }));
-  const packages = { '': { name: 'p', version: '1.0.0', dependencies }, ...entries };
+async function writeLock(
+  dir: string,
+  dependencies: DepMap,
+  entries: Record<string, unknown>,
+  rootExtra: Record<string, unknown> = {},
+): Promise<void> {
+  await writeFile(join(dir, 'package.json'), json({ name: 'p', version: '1.0.0', dependencies, ...rootExtra }));
+  const packages = { '': { name: 'p', version: '1.0.0', dependencies, ...rootExtra }, ...entries };
   await writeFile(join(dir, 'package-lock.json'), json({ name: 'p', version: '1.0.0', lockfileVersion: 3, requires: true, packages }));
 }
 
@@ -96,9 +102,10 @@ async function project(): Promise<string> {
 
 // Fake OSV (POST /osv/v1/querybatch) and npm registry (GET /npm/<name>).
 async function fakeServices(
-  cfg: { vulns?: Record<string, string[]>; times?: Record<string, string>; integrity?: Record<string, string> } = {},
+  cfg: { vulns?: Record<string, string[]>; times?: Record<string, string>; integrity?: Record<string, string>; absent?: string[] } = {},
 ) {
   let registryGets = 0;
+  const requested: string[] = [];
   let osvQueries = 0;
   const server = createServer((req, res) => {
     let body = '';
@@ -120,6 +127,12 @@ async function fakeServices(
       if (req.method === 'GET' && url.startsWith('/npm/')) {
         registryGets++;
         const name = decodeURIComponent(url.slice('/npm/'.length));
+        requested.push(name);
+        if (cfg.absent?.includes(name)) {
+          res.statusCode = 404;
+          res.end('{"error":"Not found"}');
+          return;
+        }
         const time: Record<string, string> = {};
         const versions: Record<string, unknown> = {};
         for (const v of ['1.0.0', '1.3.0', '2.0.0']) {
@@ -138,6 +151,7 @@ async function fakeServices(
   return {
     env: { AGENTKIT_OSV_URL: `${base}/osv`, AGENTKIT_NPM_REGISTRY: `${base}/npm` },
     registryGets: () => registryGets,
+    requested,
     osvQueries: () => osvQueries,
     close: () => new Promise<void>((r) => server.close(() => r())),
   };
@@ -428,6 +442,37 @@ test('audit fails on a lockfile version absent from the registry', async () => {
     await svc.close();
   }
 });
+
+// ---- review findings: lockfile bypasses ----
+
+test('f1: check rejects npm-shrinkwrap.json at the project root', async () => {
+  const dir = await project();
+  await allow(dir, 'left-pad');
+  await writeNpm(dir, { dependencies: { 'left-pad': '^1.3.0' } }, { 'left-pad': '1.3.0' });
+  assert.equal((await deps(dir, 'check')).status, 0);
+  await writeFile(join(dir, 'npm-shrinkwrap.json'), json({ lockfileVersion: 3, packages: {} }));
+  const r = await deps(dir, 'check');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /npm-shrinkwrap\.json is not supported; use package-lock\.json/);
+});
+
+// Root declaring only workspaces; packages/w declares `wsDeps`.
+async function writeWorkspaces(dir: string, wsDeps: DepMap, entries: Record<string, unknown> | null): Promise<void> {
+  await mkdir(join(dir, 'packages/w'), { recursive: true });
+  await writeFile(join(dir, 'packages/w/package.json'), json({ name: 'w', version: '1.0.0', dependencies: wsDeps }));
+  await writeFile(join(dir, 'package.json'), json({ name: 'p', version: '1.0.0', workspaces: ['packages/*'] }));
+  if (entries === null) {
+    await rm(join(dir, 'package-lock.json'), { force: true });
+    return;
+  }
+  const packages = {
+    '': { name: 'p', version: '1.0.0', workspaces: ['packages/*'] },
+    'packages/w': { name: 'w', version: '1.0.0', dependencies: wsDeps },
+    'node_modules/w': { resolved: 'packages/w', link: true },
+    ...entries,
+  };
+  await writeFile(join(dir, 'package-lock.json'), json({ name: 'p', version: '1.0.0', lockfileVersion: 3, requires: true, packages }));
+}
 
 // ---- guard ----
 
