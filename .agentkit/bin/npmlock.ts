@@ -5,7 +5,7 @@ import { join, relative, sep } from 'node:path';
 import type { CheckResult, DepsConfig, Locked } from './common.ts';
 import { CONFIG_REL, expand, fetchJson, inside, pool, readCache, readJson, writeCache } from './common.ts';
 import type { Manifest } from './npm.ts';
-import { FIELDS, names, specAllowed } from './npm.ts';
+import { FIELDS, isRegistrySpec, names, specAllowed } from './npm.ts';
 
 type RootManifest = Manifest & { workspaces?: string[] | { packages?: string[] } };
 
@@ -57,6 +57,7 @@ export function check(root: string, cfg: DepsConfig | null): CheckResult {
     }
     if (stale.size) errors.push(`package-lock.json out of sync with package.json: ${[...stale].sort().join(', ')}; run \`npm install\``);
     for (const e of lockEntries(lock)) errors.push(...entryErrors(root, e));
+    errors.push(...swapped(lock.packages, [{ dir: '', manifest: pkg }, ...members]));
   }
   return { errors, manifest: true };
 }
@@ -140,6 +141,26 @@ function lockEntries(lock: Lockfile | null): Installed[] {
     out.push({ key, name: entry.name ?? installName(key), entry, bundled: isBundled(packages, key, entry) });
   }
   return out;
+}
+
+// A dependency declared with a registry spec must resolve to an entry of that name. npm resolves from the
+// declaring package's node_modules, then the root's. Aliases further down the tree stay allowed.
+function swapped(packages: Record<string, LockEntry>, manifests: Array<{ dir: string; manifest: Manifest }>): string[] {
+  const errors: string[] = [];
+  for (const { dir, manifest } of manifests) {
+    for (const f of FIELDS) {
+      for (const [dep, spec] of Object.entries(manifest[f] ?? {})) {
+        if (!isRegistrySpec(spec)) continue;
+        const own = `${dir ? `${dir}/` : ''}${NM}${dep}`;
+        const key = packages[own] ? own : `${NM}${dep}`;
+        const entry = packages[key];
+        if (entry && !entry.link && entry.name !== undefined && entry.name !== dep) {
+          errors.push(`package-lock.json ${key}: ${dep} (${dir || 'root'} ${f}) resolves to "${entry.name}"`);
+        }
+      }
+    }
+  }
+  return errors;
 }
 
 const isLocal = (e: LockEntry) => e.resolved?.startsWith('file:') === true;
