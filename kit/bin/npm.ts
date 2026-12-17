@@ -13,16 +13,19 @@ export function names(pkg: Manifest): string[] {
   return [...out].sort();
 }
 
-// Registry specs are versions, ranges and tags. Anything with a scheme or path is not.
+// npm reads a spec ending in a tarball extension as a local file, whatever else it looks like.
+export const TARBALL = /\.(?:tgz|tar\.gz|tar)$/i;
+
+// Registry specs are versions, ranges and tags. Anything with a scheme, a path or a tarball name is not.
+export const isRegistrySpec = (spec: string) => !/[:/]/.test(spec) && !/^[.~]/.test(spec) && !TARBALL.test(spec);
+
 // file:/link: inside the repo and workspace: are local and allowed.
 export function specAllowed(root: string, spec: string): boolean {
-  if (!/[:/]/.test(spec) && !/^[.~]/.test(spec)) return true;
+  if (isRegistrySpec(spec)) return true;
   if (spec.startsWith('workspace:')) return true;
   const m = /^(?:file|link):(.*)$/.exec(spec);
   return m !== null && inside(root, m[1]);
 }
-
-export const isRegistrySpec = (spec: string) => !/[:/]/.test(spec) && !/^[.~]/.test(spec);
 
 export function seed(root: string): string[] {
   return names(readJson<Manifest>(join(root, 'package.json'), root) ?? {});
@@ -74,7 +77,7 @@ function specName(spec: string): string {
 function isRegistryArg(spec: string): boolean {
   const name = specName(spec);
   const version = spec.slice(name.length + 1);
-  if (/[:]/.test(spec) || /^[.~/]/.test(spec)) return false;
+  if (/[:]/.test(spec) || /^[.~/]/.test(spec) || TARBALL.test(spec)) return false;
   if (!name.startsWith('@') && name.includes('/')) return false;
   if (name.startsWith('@') && name.split('/').length !== 2) return false;
   return !/[/]/.test(version);
