@@ -41,7 +41,7 @@ export const DEFAULT_UPSTREAM = {
 };
 
 const trim = (u: string) => u.replace(/\/+$/, '');
-const npmPath = (name: string) => (name.startsWith('@') ? name.replace('/', '%2f') : name);
+const npmPath = (name: string) => (name.startsWith('@') ? name.replaceAll('/', '%2f') : name);
 
 export async function startProxy(opts: ProxyOptions): Promise<RunningProxy> {
   const up = { npm: trim(opts.upstream.npm), cratesIndex: trim(opts.upstream.cratesIndex), cratesDl: trim(opts.upstream.cratesDl) };
