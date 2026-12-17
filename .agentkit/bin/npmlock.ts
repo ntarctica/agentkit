@@ -1,5 +1,6 @@
 // Managed by agentkit. Do not edit.
 // npm: package.json and package-lock.json checks, lockfile packages, registry publish times and integrity.
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CheckResult, DepsConfig, Locked } from './common.ts';
 import { CONFIG_REL, fetchJson, inside, pool, readCache, readJson, writeCache } from './common.ts';
@@ -13,6 +14,8 @@ export function check(root: string, cfg: DepsConfig | null): CheckResult {
     return { errors: [`${CONFIG_REL} missing; run \`node .agentkit/bin/deps.ts init\` and commit it`], manifest: true };
   }
   const errors: string[] = [];
+  // npm installs from npm-shrinkwrap.json in preference to package-lock.json; only the latter is verified.
+  if (existsSync(join(root, 'npm-shrinkwrap.json'))) errors.push('npm-shrinkwrap.json is not supported; use package-lock.json');
   const allow = new Set(cfg.npm.allow);
   for (const f of FIELDS) {
     for (const [name, spec] of Object.entries(pkg[f] ?? {})) {

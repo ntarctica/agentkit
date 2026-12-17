@@ -156,7 +156,13 @@ function sparsePath(name: string): string {
 }
 
 async function fakeServices(
-  cfg: { vulns?: Record<string, string[]>; created?: Record<string, string>; yanked?: string[]; cksum?: Record<string, string> } = {},
+  cfg: {
+    vulns?: Record<string, string[]>;
+    created?: Record<string, string>;
+    yanked?: string[];
+    cksum?: Record<string, string>;
+    absent?: string[];
+  } = {},
 ) {
   const counts = { osv: 0, api: 0, index: 0 };
   const server = createServer((req, res) => {
@@ -165,6 +171,11 @@ async function fakeServices(
     req.on('end', () => {
       const url = decodeURIComponent(req.url ?? '');
       res.setHeader('content-type', 'application/json');
+      if (cfg.absent?.some((n) => url.endsWith(`/${n}`))) {
+        res.statusCode = 404;
+        res.end('{"errors":[{"detail":"Not Found"}]}');
+        return;
+      }
       if (req.method === 'POST' && url === '/osv/v1/querybatch') {
         counts.osv++;
         const { queries } = JSON.parse(body) as { queries: Array<{ package: { name: string; ecosystem: string }; version: string }> };
