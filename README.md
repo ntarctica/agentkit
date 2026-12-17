@@ -43,7 +43,7 @@ Agents, hooks, CI and evals call `verbs/{fmt,check,test,contract,audit,build,run
 | Done | Claude Stop hook | `deps.ts check`, `verbs/check`; blocks completion on failure, gives up after 3 |
 | Commit | `.githooks/pre-commit` | `deps.ts check`, `verbs/fmt --check`, `verbs/check` |
 | Push | `.githooks/pre-push` | `verbs/contract`, `verbs/audit` |
-| Merge | CI | `checks` job (`agentkit verify`, `deps.ts check`, `deps.ts audit --changed` when dependency files change, `code shape`, `cargo metadata --locked`, `verbs/check`, Vale) and the required `gate` summary, when a PR opens, reopens or gets new commits (`agentkit.yml`). `pr-policy` on every PR event and review (`agentkit-policy.yml`). The full suite (`checks`, `verbs/contract` shards, `verbs/audit`) only on manual dispatch (`agentkit-full.yml`). |
+| Merge | CI | `checks` job (`agentkit verify`, `deps.ts check`, `code shape`, `cargo metadata --locked`, `verbs/check`, Vale) and the required `gate` job (fails unless `checks` succeeded, then `deps.ts audit --changed` against `main`), when a PR opens, reopens or gets new commits (`agentkit.yml`). `pr-policy` on every PR event and review (`agentkit-policy.yml`). The full suite (`checks`, `verbs/contract` shards, `verbs/audit`) only on manual dispatch (`agentkit-full.yml`). |
 
 Git hooks and CI apply to every agent. Claude hooks are an accelerator.
 
@@ -86,7 +86,7 @@ No person approves dependencies. `node .agentkit/bin/deps.ts check` rejects non-
 4. npm: an upgrade keeps provenance within its major line and adds no install script, unless rule 3 exempts it.
 5. A new direct dependency was first published at least 90 days ago and has at least 10,000 weekly downloads (crates: recent downloads).
 
-A failure names the rule and the newest older stable version that passes rules 2 to 4, from at most 10 candidates. Exceptions in `.agentkit/deps.json` (kinds `vuln`, `young`, `yanked`, `trust`, `new`, each with a reason and an expiry) are for a person to add; no rule needs one to make progress. On a pull request that changes a manifest, lockfile, `.npmrc`, `.cargo` config or `deps.json`, the `checks` job runs `deps.ts audit --changed`. `deps.ts init` writes `deps.json` defaults and, for npm projects, a `.npmrc` with `min-release-age=7`. Speed: under CI, unchanged packages get OSV only; locally, integrity is compared for every package from a cache.
+A failure names the rule and the newest older stable version that passes rules 2 to 4, from at most 10 candidates. Exceptions in `.agentkit/deps.json` (kinds `vuln`, `young`, `yanked`, `trust`, `new`, each with a reason and an expiry) are for a person to add; no rule needs one to make progress. On a pull request, the required `gate` job runs `deps.ts audit --changed` on its own runner: it audits when a manifest, lockfile, `.npmrc`, `.cargo` config or `deps.json` differs from the tip of `main`. Only pinned actions and the managed `deps.ts` run there, started from outside the checkout with an empty environment (`PATH`, `HOME`, `CI`, `AGENTKIT_BASE`). The base is always `main`, so retargeting a PR cannot change the verdict. `deps.ts init` writes `deps.json` defaults and, for npm projects, a `.npmrc` with `min-release-age=7`. Speed: under CI, unchanged packages get OSV only; locally, integrity is compared for every package from a cache.
 
 ## Code shape
 

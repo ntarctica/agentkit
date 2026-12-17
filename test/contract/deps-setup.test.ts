@@ -40,24 +40,33 @@ test('status hints at old allowlist keys and a missing min-release-age', async (
   assert.match(lint, /\.npmrc: add min-release-age=7/);
 });
 
-test('the checks job audits dependency changes on pull requests and runs the full audit on dispatch', async () => {
+test('the gate job audits dependency changes against main on a fresh runner; checks does not', async () => {
   const dir = await tmpProject();
   await init(dir);
-  const step = (ci: string) => {
-    const job = ciJob(ci, 'checks');
-    const start = job.indexOf('- name: dependency audit');
-    assert.ok(start >= 0, 'dependency audit step');
-    return job.slice(start, job.indexOf('\n      - ', start + 1) >>> 0);
-  };
-  for (const file of ['agentkit.yml', 'agentkit-full.yml']) {
-    const s = step(await read(dir, `.github/workflows/${file}`));
-    assert.match(s, /github\.event\.pull_request\.base\.sha/);
-    assert.match(s, /git fetch --no-tags --depth=1 origin "\$BASE_SHA"/);
-    assert.match(s, /AGENTKIT_BASE=/);
-    assert.match(s, /node \.agentkit\/bin\/deps\.ts audit --changed/);
-    assert.match(s, /node \.agentkit\/bin\/deps\.ts audit\n/);
-    assert.doesNotMatch(s, /verbs\/audit/);
-  }
+  const pr = await read(dir, '.github/workflows/agentkit.yml');
+  const full = await read(dir, '.github/workflows/agentkit-full.yml');
+  for (const ci of [pr, full]) assert.doesNotMatch(ciJob(ci, 'checks'), /deps\.ts audit/, 'no audit in checks');
+  assert.match(ciJob(full, 'audit'), /verbs\/audit/, 'the full workflow keeps its audit job');
+
+  const gate = ciJob(pr, 'gate');
+  assert.match(gate, /\n {4}if: always\(\)\n/);
+  assert.match(gate, /\n {4}needs: checks\n/);
+  assert.doesNotMatch(gate, /mise/, 'no repository toolchain config in gate');
+  const passed = gate.indexOf('"${{ needs.checks.result }}" != success');
+  const checkout = gate.search(/- uses: actions\/checkout@[0-9a-f]{40}\b/);
+  const node = gate.search(/- uses: actions\/setup-node@[0-9a-f]{40}\b/);
+  const audit = gate.indexOf('audit --changed');
+  assert.ok(passed >= 0 && passed < checkout && checkout < node && node < audit, 'checks result, checkout, node, audit in order');
+  const steps = gate.split('\n      - ').length - 1;
+  assert.equal(steps, 4, 'nothing else runs in gate');
+  const run = gate.slice(gate.lastIndexOf('- name: dependency audit'));
+  assert.match(run, /fetch --no-tags --depth=1 origin main\b/);
+  assert.doesNotMatch(gate, /pull_request\.base/, 'the base is main, not the PR base branch');
+  assert.match(run, /cd "\$RUNNER_TEMP"/, 'node starts outside the checkout');
+  assert.match(
+    run,
+    /env -i PATH="\$PATH" HOME="\$HOME" CI=true AGENTKIT_BASE="\$base" node "[^"]*\.agentkit\/bin\/deps\.ts" audit --changed/,
+  );
 });
 
 test('AGENTS.md states the dependency rules without an allowlist', async () => {

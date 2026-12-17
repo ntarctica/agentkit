@@ -38,29 +38,12 @@ jobs:
           if [ -f bin/agentkit.js ] && grep -q '"name": "agentkit"' package.json 2>/dev/null; then
             node bin/agentkit.js verify
           else
-            mise x node@lts -- npx -y github:ntarctica/agentkit#bb83d1e439a78c14ef168b4e840512e56aa18a56 verify
+            mise x node@lts -- npx -y github:ntarctica/agentkit#8191a0afc36d8f674ec86f7160b545a3a9bbf192 verify
           fi
       - name: dependency policy
         run: |
           if [ -f package.json ] || [ -f Cargo.toml ]; then
             mise x node@lts -- node .agentkit/bin/deps.ts check
-          fi
-      # Network: OSV and the registries. Calls deps.ts directly, not the audit verb, so a stub cannot skip it.
-      # Pull requests: only when a manifest, lockfile, .npmrc, .cargo config or deps.json differs from the
-      # base. The checkout is shallow, so the base commit is fetched first. Unreachable services fail (exit 2).
-      - name: dependency audit
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [ -f package.json ] || [ -f Cargo.toml ]; then
-            if [ -n "$BASE_SHA" ]; then
-              git fetch --no-tags --depth=1 origin "$BASE_SHA"
-              AGENTKIT_BASE=$(git merge-base "$BASE_SHA" HEAD 2>/dev/null || echo "$BASE_SHA")
-              export AGENTKIT_BASE
-              mise x node@lts -- node .agentkit/bin/deps.ts audit --changed
-            else
-              mise x node@lts -- node .agentkit/bin/deps.ts audit
-            fi
           fi
       - name: code shape
         run: |
@@ -94,6 +77,9 @@ jobs:
   gate:
     # The required check. `always()`: without it a failed `checks` skips this job, and a skipped required check
     # counts as passing.
+    # Then the dependency audit, on this job's fresh runner: only pinned actions and the managed deps.ts run here
+    # (`checks` has verified managed files), with an empty environment, from outside the checkout, against the
+    # tip of main. The PR's base branch is not used, so retargeting a PR cannot change the verdict.
     if: always()
     needs: checks
     runs-on: ubuntu-latest
@@ -104,3 +90,19 @@ jobs:
             echo "::error::checks: ${{ needs.checks.result }}"
             exit 1
           fi
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          path: pr
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+      - name: dependency audit
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -C pr -c http.extraheader="AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin main
+          base=$(git -C pr rev-parse FETCH_HEAD)
+          cd "$RUNNER_TEMP"
+          env -i PATH="$PATH" HOME="$HOME" CI=true AGENTKIT_BASE="$base" node "$GITHUB_WORKSPACE/pr/.agentkit/bin/deps.ts" audit --changed

@@ -23,23 +23,6 @@
           if [ -f package.json ] || [ -f Cargo.toml ]; then
             mise x node@lts -- node .agentkit/bin/deps.ts check
           fi
-      # Network: OSV and the registries. Calls deps.ts directly, not the audit verb, so a stub cannot skip it.
-      # Pull requests: only when a manifest, lockfile, .npmrc, .cargo config or deps.json differs from the
-      # base. The checkout is shallow, so the base commit is fetched first. Unreachable services fail (exit 2).
-      - name: dependency audit
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [ -f package.json ] || [ -f Cargo.toml ]; then
-            if [ -n "$BASE_SHA" ]; then
-              git fetch --no-tags --depth=1 origin "$BASE_SHA"
-              AGENTKIT_BASE=$(git merge-base "$BASE_SHA" HEAD 2>/dev/null || echo "$BASE_SHA")
-              export AGENTKIT_BASE
-              mise x node@lts -- node .agentkit/bin/deps.ts audit --changed
-            else
-              mise x node@lts -- node .agentkit/bin/deps.ts audit
-            fi
-          fi
       - name: code shape
         run: |
           if [ -f .agentkit/bin/shape.ts ]; then
