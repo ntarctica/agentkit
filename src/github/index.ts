@@ -7,15 +7,15 @@ import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import { subprocessEnv } from '../eval/agents.ts';
 import type { Client } from './api.ts';
-import { client, GitHubError, listAll } from './api.ts';
+import { client, GitHubError, listAll, userToken } from './api.ts';
 import { installationToken } from './app.ts';
+import { assignRequester, withContributors } from './contributor.ts';
 import type { PrConfig, PrFile, PrReview } from './policy.ts';
 import {
   DEFAULT_CONFIG,
   evaluate,
   missingSections,
   parseDay,
-  riskTier,
   SELF_HOSTED_PROTECTED,
   YOLO_MAX_DAYS,
   yoloKeep,
@@ -84,17 +84,6 @@ export async function loadConfig(dir: string): Promise<PrConfig> {
 
 const botLogin = (cfg: PrConfig) => (cfg.bot?.slug ? `${cfg.bot.slug}[bot]` : '');
 
-async function userToken(): Promise<string> {
-  const env = process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN;
-  if (env) return env;
-  try {
-    const { stdout } = await execFileP('gh', ['auth', 'token']);
-    return stdout.trim();
-  } catch {
-    throw new Error('no GitHub token for you: run `gh auth login` or set GH_TOKEN');
-  }
-}
-
 // ---- github token ----
 
 export async function token(dir: string): Promise<number> {
@@ -158,8 +147,6 @@ export async function prCreate(dir: string, opts: { title?: string; bodyFile?: s
   }
   const cfg = await loadConfig(dir);
   const files = await changedFiles(dir);
-  const { tier, reasons } = riskTier({ files, labels: [], body, config: cfg });
-
   const repo = await detectRepo(dir);
   const tok = await installationToken(repo.owner, repo.name);
   await pushBranch(dir, repo, branch, tok);
@@ -175,6 +162,16 @@ export async function prCreate(dir: string, opts: { title?: string; bodyFile?: s
       draft: opts.draft === true,
     },
   );
+  const assignee = await assignRequester(gh, repo.owner, repo.name, pr.number);
+  const facts = { title: opts.title, body, labels: [], files, reviews: [], botLogin: botLogin(cfg), config: cfg };
+  // Same tier as pr-policy; a history GitHub cannot read leaves the PR high risk.
+  const { tier, reasons } = await withContributors(gh, repo.owner, repo.name, {
+    ...facts,
+    author: facts.botLogin,
+    assignees: assignee ? [assignee] : [],
+  })
+    .then(evaluate)
+    .catch((e: Error) => ({ tier: 'high', reasons: [`contributor history unreadable: ${e.message}`] }));
   await gh.request('POST', `/repos/${repo.owner}/${repo.name}/issues/${pr.number}/labels`, { labels: [`risk:${tier}`] });
   console.log(pr.html_url);
   if (tier === 'low') {
@@ -270,6 +267,7 @@ interface ApiPull {
   body: string | null;
   labels: Array<{ name: string }>;
   user: { login: string };
+  assignees?: Array<{ login: string }>;
   head: { sha: string };
 }
 
@@ -309,6 +307,7 @@ async function pullFacts(gh: Client, owner: string, name: string, n: number, cfg
       .map((r) => ({ login: r.user?.login ?? '', type: r.user?.type ?? 'User', state: r.state }) as PrReview),
     botLogin: botLogin(cfg),
     author: pr.user.login,
+    assignees: (pr.assignees ?? []).map((a) => a.login),
     config: cfg,
     nodeId: pr.node_id,
     headSha: pr.head.sha,
@@ -396,7 +395,7 @@ async function prPolicyVerdict(
   statuses: boolean,
 ): Promise<number> {
   // The workflow passes the repository variable set by `agentkit yolo`; a PR cannot change it.
-  const result = evaluate({ ...facts, yoloUntil: process.env.AGENTKIT_YOLO_UNTIL });
+  const result = evaluate({ ...(await withContributors(gh, owner, name, facts)), yoloUntil: process.env.AGENTKIT_YOLO_UNTIL });
   const lines = [
     '## pr-policy',
     '',
@@ -439,7 +438,8 @@ export async function prStatus(dir: string, opts: { pr?: string }): Promise<numb
   const repo = await detectRepo(dir);
   const gh = client(await installationToken(repo.owner, repo.name));
   const n = await prNumber(gh, repo, dir, opts.pr);
-  const result = evaluate(await pullFacts(gh, repo.owner, repo.name, n, await loadConfig(dir)));
+  const facts = await pullFacts(gh, repo.owner, repo.name, n, await loadConfig(dir));
+  const result = evaluate(await withContributors(gh, repo.owner, repo.name, facts));
   console.log(`#${n}: ${result.tier} risk${result.reasons.length ? ` (${result.reasons.join('; ')})` : ''}`);
   for (const f of result.failures) console.log(`  - ${f}`);
   if (result.ok) console.log('  policy: ok');

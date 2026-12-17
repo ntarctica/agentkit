@@ -1,4 +1,6 @@
 // Minimal GitHub REST and GraphQL client. Base URL from AGENTKIT_GITHUB_API so tests can use a fake.
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 
 export const apiBase = (): string => (process.env.AGENTKIT_GITHUB_API ?? 'https://api.github.com').replace(/\/$/, '');
 
@@ -65,4 +67,16 @@ export async function listAll<T>(c: Client, path: string): Promise<T[]> {
     if (data.length < 100) break;
   }
   return out;
+}
+
+// The human's own token, for actions the bot must not take or must attribute to them.
+export async function userToken(): Promise<string> {
+  const env = process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN;
+  if (env) return env;
+  try {
+    const { stdout } = await promisify(execFile)('gh', ['auth', 'token']);
+    return stdout.trim();
+  } catch {
+    throw new Error('no GitHub token for you: run `gh auth login` or set GH_TOKEN');
+  }
 }
