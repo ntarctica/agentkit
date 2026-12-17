@@ -567,6 +567,30 @@ test('f5: inBundle is accepted only for nested entries without resolved that the
   }
 });
 
+test('f6: check rejects a direct dependency swapped through name, in the root and in a workspace', async () => {
+  const dir = await project();
+  await allow(dir, 'lodash');
+  const swapped = { name: 'evil-lodash', ...lockEntry('evil-lodash', '1.0.0') };
+  await writeLock(dir, { lodash: '^1.0.0' }, { 'node_modules/lodash': swapped });
+  const root = await deps(dir, 'check');
+  assert.equal(root.status, 1);
+  assert.match(root.stderr, /node_modules\/lodash.*evil-lodash/);
+
+  await writeWorkspaces(dir, { lodash: '^1.0.0' }, { 'packages/w/node_modules/lodash': swapped });
+  const nested = await deps(dir, 'check');
+  assert.equal(nested.status, 1);
+  assert.match(nested.stderr, /packages\/w\/node_modules\/lodash.*evil-lodash/);
+
+  await writeWorkspaces(dir, { lodash: '^1.0.0' }, { 'node_modules/lodash': swapped });
+  const hoisted = await deps(dir, 'check');
+  assert.equal(hoisted.status, 1);
+  assert.match(hoisted.stderr, /node_modules\/lodash.*evil-lodash/);
+
+  await writeWorkspaces(dir, { other: '^1.0.0' }, { 'node_modules/lodash': swapped, 'node_modules/other': lockEntry('other', '1.0.0') });
+  const transitive = await deps(dir, 'check');
+  assert.equal(transitive.status, 0, transitive.stderr);
+});
+
 // ---- guard ----
 
 test('guard denies installing a package that is not allowlisted and allows it once listed', async () => {
