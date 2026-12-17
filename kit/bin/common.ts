@@ -42,6 +42,8 @@ export interface CheckResult {
 }
 
 export class NetworkError extends Error {}
+// HTTP 404: the registry does not know the name. A finding for that package, not an outage.
+export class NotFound extends NetworkError {}
 
 export function readJson<T>(path: string, root = process.cwd()): T | null {
   if (!existsSync(path)) return null;
@@ -102,6 +104,7 @@ async function request(url: string, init?: RequestInit): Promise<Response> {
     const cause = (e as { cause?: { code?: string } }).cause?.code;
     throw new NetworkError(`${url} unreachable: ${cause ?? (e as Error).message}`);
   }
+  if (res.status === 404) throw new NotFound(`${url}: HTTP 404`);
   if (!res.ok) throw new NetworkError(`${url}: HTTP ${res.status}`);
   return res;
 }

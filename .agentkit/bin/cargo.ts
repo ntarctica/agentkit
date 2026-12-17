@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import type { CheckResult, DepsConfig, Locked } from './common.ts';
-import { CONFIG_REL, expand, fetchJson, fetchText, inside, pool, readCache, sleep, writeCache } from './common.ts';
+import { CONFIG_REL, expand, fetchJson, fetchText, inside, NotFound, pool, readCache, sleep, writeCache } from './common.ts';
 import type { Verdict } from './npm.ts';
 import type { TomlTable, TomlValue } from './toml.ts';
 import { parseToml, TomlError } from './toml.ts';
@@ -217,9 +217,13 @@ export async function publishTimes(root: string, pkgs: Locked[]): Promise<Map<st
   const interval = apiInterval(base);
   for (const [n, name] of missing.entries()) {
     if (n > 0 && interval > 0) await sleep(interval);
-    const doc = (await fetchJson(`${base}/api/v1/crates/${encodeURIComponent(name)}`)) as {
-      versions?: Array<{ num: string; created_at: string }>;
-    };
+    let doc: { versions?: Array<{ num: string; created_at: string }> };
+    try {
+      doc = (await fetchJson(`${base}/api/v1/crates/${encodeURIComponent(name)}`)) as typeof doc;
+    } catch (e) {
+      if (e instanceof NotFound) continue;
+      throw e;
+    }
     for (const v of doc.versions ?? []) cache[`${name}@${v.num}`] = v.created_at;
   }
   if (missing.length) writeCache(root, 'crates-times.json', cache);
@@ -244,7 +248,13 @@ export async function indexEntries(pkgs: Locked[]): Promise<Map<string, IndexEnt
   const base = (process.env.AGENTKIT_CRATES_INDEX ?? 'https://index.crates.io').replace(/\/$/, '');
   const out = new Map<string, IndexEntry>();
   await pool([...new Set(pkgs.map((p) => p.name))], 8, async (name) => {
-    const text = await fetchText(`${base}/${sparsePath(name)}`);
+    let text: string;
+    try {
+      text = await fetchText(`${base}/${sparsePath(name)}`);
+    } catch (e) {
+      if (e instanceof NotFound) return;
+      throw e;
+    }
     for (const line of text.split('\n')) {
       if (!line.trim()) continue;
       const e = JSON.parse(line) as { vers: string; yanked?: boolean; cksum?: string };

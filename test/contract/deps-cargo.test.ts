@@ -503,6 +503,18 @@ test('f8: check rejects a Cargo.lock package without a source that is no member 
   assert.match(r.stderr, /phantom@0\.1\.0/);
 });
 
+test('f9: a crate absent from crates.io is a finding, not an unreachable service', async () => {
+  const dir = await auditProject();
+  const svc = await fakeServices({ absent: ['anyhow'] });
+  try {
+    const r = await deps(dir, 'audit', { env: svc.env });
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /anyhow@1\.0\.90 \(crate\): not in the crates\.io index/);
+  } finally {
+    await svc.close();
+  }
+});
+
 // ---- guard: shell ----
 
 test('guard: cargo add and cargo install follow cargo.allow', async () => {

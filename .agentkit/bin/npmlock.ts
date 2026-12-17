@@ -3,7 +3,7 @@
 import { existsSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import type { CheckResult, DepsConfig, Locked } from './common.ts';
-import { CONFIG_REL, expand, fetchJson, inside, pool, readCache, readJson, writeCache } from './common.ts';
+import { CONFIG_REL, expand, fetchJson, inside, NotFound, pool, readCache, readJson, writeCache } from './common.ts';
 import type { Manifest } from './npm.ts';
 import { FIELDS, isRegistrySpec, names, specAllowed } from './npm.ts';
 
@@ -223,12 +223,16 @@ export async function registryInfo(root: string, pkgs: Locked[]): Promise<Regist
   const times = readCache(root, 'npm-times.json');
   const integrity = readCache(root, 'npm-integrity.json');
   const has = (id: string) => times[id] && integrity[id];
-  const missing = [...new Set(pkgs.filter((p) => !has(`${p.name}@${p.version}`)).map((p) => p.name))];
+  // Bundled packages ship inside their parent's tarball: nothing to look up.
+  const missing = [...new Set(pkgs.filter((p) => !p.bundled && !has(`${p.name}@${p.version}`)).map((p) => p.name))];
   await pool(missing, 8, async (name) => {
-    const doc = (await fetchJson(`${base}/${name.replace('/', '%2f')}`)) as {
-      time?: Record<string, string>;
-      versions?: Record<string, { dist?: { integrity?: string } }>;
-    };
+    let doc: { time?: Record<string, string>; versions?: Record<string, { dist?: { integrity?: string } }> };
+    try {
+      doc = (await fetchJson(`${base}/${name.replace('/', '%2f')}`)) as typeof doc;
+    } catch (e) {
+      if (e instanceof NotFound) return;
+      throw e;
+    }
     for (const [v, t] of Object.entries(doc.time ?? {})) if (v !== 'created' && v !== 'modified') times[`${name}@${v}`] = t;
     for (const [v, meta] of Object.entries(doc.versions ?? {})) {
       const d = sha512(meta.dist?.integrity);
