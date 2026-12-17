@@ -1,7 +1,7 @@
 // Managed by agentkit. Do not edit.
 // npm: package.json and package-lock.json checks and lockfile packages. Registry lookups are in npmreg.ts.
 import { existsSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { join, posix, relative, sep } from 'node:path';
 import type { CheckResult, Locked } from './common.ts';
 import { expand, inside, readJson } from './common.ts';
 import type { Manifest } from './npm.ts';
@@ -88,6 +88,7 @@ export function check(root: string): CheckResult {
     if (diff.length) errors.push(`package-lock.json out of sync with package.json: ${diff.join(', ')}; run \`npm install\``);
     for (const e of lockEntries(lock)) errors.push(...entryErrors(root, e));
     errors.push(...swapped(lock.packages, [{ dir: '', manifest: pkg }, ...members]));
+    errors.push(...undeclaredFiles(lock.packages, [{ dir: '', manifest: pkg }, ...members]));
     for (const [key, e] of Object.entries(lock.packages)) {
       if (e.link && (typeof e.resolved !== 'string' || !inside(root, e.resolved))) {
         errors.push(`package-lock.json ${key}: link target ${JSON.stringify(e.resolved)} is outside the repository`);
@@ -205,6 +206,50 @@ function swapped(packages: Record<string, LockEntry>, manifests: Array<{ dir: st
 }
 
 const isLocal = (e: LockEntry) => e.resolved?.startsWith('file:') === true;
+
+const FILE_DEP_FIELDS = ['dependencies', 'optionalDependencies', 'devDependencies', 'peerDependencies'] as const;
+const repoPath = (p: string) => posix.normalize(p.replace(/\\/g, '/')).replace(/^\.\//, '');
+
+// npm installs a file: entry from the committed path whatever range package.json gives, and the audit skips
+// local entries. So a file: entry is allowed only where a root or workspace manifest declares that dependency
+// with a file: spec naming the same path, or where an allowed local package declares it the same way.
+function undeclaredFiles(packages: Record<string, LockEntry & Manifest>, manifests: Array<{ dir: string; manifest: Manifest }>): string[] {
+  const allowed = new Set<string>();
+  const match = (keys: string[], want: string[]) => {
+    let added = false;
+    for (const k of keys) {
+      const e = packages[k];
+      if (e && !e.link && isLocal(e) && !allowed.has(k) && want.includes(repoPath(String(e.resolved).slice(5)))) {
+        allowed.add(k);
+        added = true;
+      }
+    }
+    return added;
+  };
+  for (const { dir, manifest } of manifests) {
+    for (const f of FILE_DEP_FIELDS) {
+      for (const [dep, spec] of Object.entries(manifest[f] ?? {})) {
+        if (!String(spec).startsWith('file:')) continue;
+        match([`${dir ? `${dir}/` : ''}${NM}${dep}`, `${NM}${dep}`], [repoPath(posix.join(dir || '.', String(spec).slice(5)))]);
+      }
+    }
+  }
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const k of [...allowed]) {
+      const e = packages[k];
+      const from = posix.dirname(repoPath(String(e.resolved).slice(5)));
+      for (const [dep, spec] of Object.entries({ ...(e.dependencies ?? {}), ...(e.optionalDependencies ?? {}) })) {
+        if (!String(spec).startsWith('file:')) continue;
+        const path = String(spec).slice(5);
+        grew = match([`${k}/${NM}${dep}`, `${NM}${dep}`], [repoPath(path), repoPath(posix.join(from, path))]) || grew;
+      }
+    }
+  }
+  return Object.entries(packages)
+    .filter(([k, e]) => k.includes(NM) && !e.link && isLocal(e) && !allowed.has(k))
+    .map(([k, e]) => `package-lock.json ${k}: resolved "${e.resolved}" is not declared as a file: dependency in package.json`);
+}
 
 function entryErrors(root: string, { key, name, entry: e, bundled }: Installed): string[] {
   const where = `package-lock.json ${key}`;

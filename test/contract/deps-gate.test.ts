@@ -25,3 +25,65 @@ test('a tarball file name is a local file spec: check and the guard reject it', 
   assert.equal(edit.decision, 'deny');
   assert.equal(await bash(dir, 'npm i tgz --package-lock-only --ignore-scripts'), 'allow', 'a package named tgz is a registry name');
 });
+
+// package.json (and optional workspace) plus a lockfile with the given entries, written verbatim.
+async function writeFileLock(
+  dir: string,
+  direct: Record<string, string>,
+  entries: Record<string, Record<string, unknown>>,
+  ws?: Record<string, string>,
+) {
+  const root = { name: 'p', version: '1.0.0', dependencies: direct, ...(ws ? { workspaces: ['packages/*'] } : {}) };
+  await put(dir, 'package.json', json(root));
+  const packages: Record<string, unknown> = { '': root, ...entries };
+  if (ws) {
+    await put(dir, 'packages/w/package.json', json({ name: 'w', version: '1.0.0', dependencies: ws }));
+    packages['packages/w'] = { name: 'w', version: '1.0.0', dependencies: ws };
+    packages['node_modules/w'] = { resolved: 'packages/w', link: true };
+  }
+  await put(dir, 'package-lock.json', json({ name: 'p', version: '1.0.0', lockfileVersion: 3, requires: true, packages }));
+}
+
+const fileEntry = (path: string, extra: Record<string, unknown> = {}) => ({ version: '1.0.0', resolved: `file:${path}`, ...extra });
+
+test('a file: lockfile entry needs a manifest file: spec naming the same path', async () => {
+  const dir = await project();
+  const fails = async (what: string) => {
+    const r = await deps(dir, 'check');
+    assert.equal(r.status, 1, what);
+    assert.match(r.stderr, /resolved "file:vendor\/[^"]+" is not declared as a file: dependency/, what);
+  };
+  const passes = async (what: string) => {
+    const r = await deps(dir, 'check');
+    assert.equal(r.status, 0, `${what}: ${r.stderr}`);
+  };
+
+  await writeFileLock(dir, { 'left-pad': '^1.3.0' }, { 'node_modules/left-pad': fileEntry('vendor/left-pad-1.3.0.tgz') });
+  await fails('registry range resolved to a committed tarball');
+
+  await writeFileLock(dir, { local: 'file:vendor/local.tgz' }, { 'node_modules/local': fileEntry('vendor/local.tgz') });
+  await passes('declared file: dependency');
+
+  await writeFileLock(dir, { local: 'file:vendor/local.tgz' }, { 'node_modules/local': fileEntry('vendor/other.tgz') });
+  await fails('declared with another path');
+
+  await writeFileLock(dir, {}, { 'node_modules/wlocal': fileEntry('vendor/w.tgz') }, { wlocal: 'file:../../vendor/w.tgz' });
+  await passes('workspace file: dependency, relative to the workspace');
+
+  await writeFileLock(
+    dir,
+    { local: 'file:vendor/local.tgz' },
+    {
+      'node_modules/local': fileEntry('vendor/local.tgz', { dependencies: { inner: 'file:vendor/inner.tgz' } }),
+      'node_modules/inner': fileEntry('vendor/inner.tgz'),
+    },
+  );
+  await passes('dependency of a local package declared the same way');
+
+  await writeFileLock(
+    dir,
+    { local: 'file:vendor/local.tgz' },
+    { 'node_modules/local': fileEntry('vendor/local.tgz'), 'node_modules/sneaky': fileEntry('vendor/sneaky.tgz') },
+  );
+  await fails('undeclared file: entry');
+});
