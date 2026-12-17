@@ -178,3 +178,96 @@ test('a tracked crate outside the Cargo workspace fails check; path dependencies
   assert.match(r.stderr, /crates\/stray\/Cargo\.toml: not covered by the root lockfile; add it to the workspace/);
   assert.doesNotMatch(r.stderr, /crates\/local/);
 });
+
+test('the tarball suffix decides first: semver-looking specs that end in a tarball name are local files', async () => {
+  const dir = await project();
+  for (const spec of [
+    '1.0.0-evil.tgz',
+    '^1.0.0-evil.tgz',
+    '1.0.0+evil.tar',
+    '1.x || 1.0.0-x.tgz',
+    'workspace:evil.tgz',
+    'link:vendor/evil.tgz',
+  ]) {
+    await writeNpm(dir, { evil: spec }, { evil: '1.0.0' });
+    const r = await deps(dir, 'check');
+    assert.equal(r.status, 1, spec);
+    assert.match(r.stderr, /evil \(dependencies\): ".*" is not a registry package/, spec);
+    assert.equal(await bash(dir, `npm i 'evil@${spec}' --package-lock-only --ignore-scripts`), 'deny', spec);
+    await put(dir, 'package.json', json({ name: 'p', dependencies: {} }));
+    const edit = await decide(dir, {
+      tool_name: 'Edit',
+      tool_input: {
+        file_path: join(dir, 'package.json'),
+        old_string: '"dependencies": {}',
+        new_string: `"dependencies": { "evil": ${JSON.stringify(spec)} }`,
+      },
+    });
+    assert.equal(edit.decision, 'deny', spec);
+  }
+});
+
+async function writeLinks(dir: string, root: Record<string, unknown>, entries: Record<string, unknown>) {
+  await put(dir, 'package.json', json({ name: 'p', version: '1.0.0', ...root }));
+  await put(
+    dir,
+    'package-lock.json',
+    json({ name: 'p', lockfileVersion: 3, packages: { '': { name: 'p', version: '1.0.0', ...root }, ...entries } }),
+  );
+}
+
+test('a link entry must target a declared workspace or local package of the same name', async () => {
+  const dir = await project();
+  await put(dir, 'packages/w/package.json', json({ name: 'w', version: '1.0.0' }));
+  await put(dir, 'libs/local/package.json', json({ name: 'local', version: '1.0.0' }));
+  await put(dir, 'vendor/node_modules/demo-dep/package.json', json({ name: 'demo-dep', version: '1.0.0' }));
+  const ws = { workspaces: ['packages/*'] };
+  const wsEntry = { 'packages/w': { name: 'w', version: '1.0.0' } };
+  const registryEntry = {
+    version: '1.0.0',
+    resolved: 'https://registry.npmjs.org/demo-dep/-/demo-dep-1.0.0.tgz',
+    integrity: `sha512-${'A'.repeat(86)}==`,
+  };
+  const check = async (what: string, root: Record<string, unknown>, entries: Record<string, unknown>, ok: boolean, re?: RegExp) => {
+    await writeLinks(dir, root, entries);
+    const r = await deps(dir, 'check');
+    assert.equal(r.status, ok ? 0 : 1, `${what}: ${r.stderr}`);
+    if (re) assert.match(r.stderr, re, what);
+  };
+
+  await check('workspace link', ws, { ...wsEntry, 'node_modules/w': { resolved: 'packages/w', link: true } }, true);
+  await check(
+    'file: directory link',
+    { dependencies: { local: 'file:libs/local' } },
+    { 'libs/local': { name: 'local', version: '1.0.0' }, 'node_modules/local': { resolved: 'libs/local', link: true } },
+    true,
+  );
+  await check(
+    'registry dependency replaced through a URL-looking link',
+    { dependencies: { 'demo-dep': '^1.0.0' } },
+    { 'node_modules/demo-dep': { resolved: 'https://registry.npmjs.org/../../vendor/node_modules/demo-dep', link: true } },
+    false,
+    /node_modules\/demo-dep: link target .* is not a declared workspace or local package/,
+  );
+  await check(
+    'link to an undeclared directory',
+    ws,
+    { ...wsEntry, 'node_modules/w': { resolved: 'libs/local', link: true } },
+    false,
+    /link target/,
+  );
+  await check(
+    'link under another name',
+    ws,
+    { ...wsEntry, 'node_modules/other': { resolved: 'packages/w', link: true } },
+    false,
+    /node_modules\/other: link name other is not the package name w/,
+  );
+  await check(
+    'node_modules under an undeclared directory',
+    ws,
+    { ...wsEntry, 'vendor/node_modules/demo-dep': registryEntry },
+    false,
+    /vendor\/node_modules\/demo-dep: node_modules outside the root, a workspace or a declared local package/,
+  );
+});

@@ -19,8 +19,10 @@ export const TARBALL = /\.(?:tgz|tar\.gz|tar)$/i;
 // Registry specs are versions, ranges and tags. Anything with a scheme, a path or a tarball name is not.
 export const isRegistrySpec = (spec: string) => !/[:/]/.test(spec) && !/^[.~]/.test(spec) && !TARBALL.test(spec);
 
-// file:/link: inside the repo and workspace: are local and allowed.
+// file:/link: inside the repo and workspace: are local and allowed. The tarball suffix decides first, as in
+// npm: any spec ending in one is a local tarball, allowed only as a file: path inside the repository.
 export function specAllowed(root: string, spec: string): boolean {
+  if (TARBALL.test(spec)) return spec.startsWith('file:') && inside(root, spec.slice('file:'.length));
   if (isRegistrySpec(spec)) return true;
   if (spec.startsWith('workspace:')) return true;
   const m = /^(?:file|link):(.*)$/.exec(spec);
