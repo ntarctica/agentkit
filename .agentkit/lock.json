@@ -2,7 +2,7 @@
   "config": "default",
   "files": {
     ".agentkit/.gitignore": "298f44c0ef2808da229bb7253e7b213bc7b80b15ba530141bda45d41ff6433d9",
-    ".agentkit/bin/cargo.ts": "7b8a4eff828bb7bfa778a2ed2ca1d35464664960b9c1ea191463c0aa83787551",
+    ".agentkit/bin/cargo.ts": "11ef6587b5e3bf258ecc00eebb8d75621f1d9558460aef38243e01632b62b1f4",
     ".agentkit/bin/common.ts": "1124275166c26e60ed371d1a8de56004572148bfdd28cf068d457c953c2b5edf",
     ".agentkit/bin/deps.ts": "30a3a130fa7e418a7f05d7108f07c634ecc491cc830331f8497e1541b7a430a9",
     ".agentkit/bin/guard.ts": "e1827627fa46ee427ea7d1fb3d0c65d0e84afb8cc6d15d98d9d3fba191ad2b05",

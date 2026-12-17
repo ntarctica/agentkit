@@ -490,6 +490,19 @@ test('check rejects Cargo.lock packages from other sources and registry packages
   assert.match(noSum.stderr, /serde@1\.0\.210.*checksum/);
 });
 
+test('f8: check rejects a Cargo.lock package without a source that is no member or in-repo path dependency', async () => {
+  const dir = await rustProject('serde = "1"\nlocal = { path = "vendor/local" }\n', { serde: '1.0.210' });
+  await put(dir, 'vendor/local/Cargo.toml', '[package]\nname = "local"\nversion = "0.1.0"\n');
+  await put(dir, 'Cargo.lock', cargoLock(['app', 'local'], { serde: '1.0.210' }));
+  const ok = await deps(dir, 'check');
+  assert.equal(ok.status, 0, ok.stderr);
+
+  await put(dir, 'Cargo.lock', cargoLock(['app', 'local', 'phantom'], { serde: '1.0.210' }));
+  const r = await deps(dir, 'check');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /phantom@0\.1\.0/);
+});
+
 // ---- guard: shell ----
 
 test('guard: cargo add and cargo install follow cargo.allow', async () => {
