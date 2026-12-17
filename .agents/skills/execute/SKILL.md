@@ -1,13 +1,13 @@
 ---
 name: execute
-description: Implement an approved design until all gates pass.
+description: Implement a plan until all gates pass.
 ---
 
 # execute
 
 You slice, delegate and verify. Subagents implement. A one-line or trivial fix you make yourself; the handoff costs more than the work.
 
-1. Split the approved design into slices. A slice is one behavior with its test, small enough for one agent to finish and commit.
+1. Split the plan into slices. A slice is one behavior with its test, small enough for one agent to finish and commit.
 2. Write a slice brief for each slice (format below). The brief is the subagent's whole context: name files, tests and gates, not your reasoning.
 3. Delegate each slice to a subagent. You are the only coordinator: subagents report to you, not to each other.
    - In parallel, each in its own worktree on its own branch: slices that touch different files, need no result from each other and share no bottleneck (one database, port, rate limit or slow gate).

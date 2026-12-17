@@ -1,6 +1,6 @@
 ---
 name: retro
-description: After a session that went badly, and once a month. Fix the harness, not just the code.
+description: After a session that went badly, and once a month when the human asks. Fix the harness, not just the code.
 ---
 
 # retro

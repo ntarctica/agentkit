@@ -32,7 +32,7 @@ Agents, hooks, CI and evals call `verbs/{fmt,check,test,contract,audit,build,run
 
 ## Workflow
 
-`plan` (human approval when high risk) → `execute` → `ship`, which runs `review`. Migrations: `migrate`. After a bad session and once a month: `retro`. Definitions: `kit/workflows/`.
+`plan` (human approval when high risk) → `execute` → `ship`, which runs `review`. Migrations: `migrate`. After a bad session, or monthly when you run it: `retro`. Definitions: `kit/workflows/`.
 
 ## Gates
 

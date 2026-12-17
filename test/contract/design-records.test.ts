@@ -111,7 +111,7 @@ test('AGENTS.md states where records live: designs in PRs, durable truths in liv
   assert.doesNotMatch(agents, /docs\/designs/);
 });
 
-test('sync renders the six workflows and removes the ones they replace', async () => {
+test('a new project gets exactly the six workflows', async () => {
   const dir = await tmpProject();
   await core.init(dir);
   for (const root of ['.claude/skills', '.agents/skills']) {

@@ -31,7 +31,7 @@ Slices: one behavior each; mark which are independent
 
 ## 3. Check the plan
 
-High risk only. One fresh subagent gets the plan and the code paths it touches. It restates the goal and design in its own words, then reports blocking, major and minor findings verified against the code. Where the restatement differs from the intent, fix the text. Fix or answer each finding. Once, no second round.
+High risk only. One fresh subagent gets the written plan alone and restates the goal and design in its own words. Then, with the code paths the plan touches, it reports blocking, major and minor findings verified against the code. Where the restatement differs from the intent, fix the text. Fix or answer each finding. Once, no second round.
 
 ## 4. Get approval
 
@@ -44,6 +44,8 @@ Approval covers the listed tests. A test that is not in the plan, or a change to
 ## 5. Write the tests
 
 Write the planned tests at the system boundary (HTTP, CLI, public module API, rendered UI), where `verbs/contract` runs them. Name them by behavior. Run `verbs/contract`: each new test must fail because the behavior is absent, not from a setup error. They are then frozen for `execute`.
+
+A migration skips this step: its tests are the fixtures `migrate` recorded, and they stay green on the old implementation.
 
 The plan goes into the pull request description under "Brief and design" in compact form (`Goal:`, `Design:`, `Alternatives:`, `Risks:`) and is not committed as a file. If a decision should outlive this change, add one line to `.agentkit/project.md` under Decisions.
 

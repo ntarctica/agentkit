@@ -8,7 +8,7 @@
 
 ## Brief and design
 
-<!-- The approved design, compact. Design: components and data flow in a few lines. Alternatives: each with why it lost. Or "Trivial: <reason>" for a change that skipped the design steps. -->
+<!-- The plan, compact. Design: components and data flow in a few lines. Alternatives: each with why it lost. Or "Trivial: <reason>" for a change that skipped the design steps. -->
 Goal:
 Design:
 Alternatives:

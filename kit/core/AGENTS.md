@@ -28,7 +28,7 @@ Non-trivial change. Each step has a file in `.agentkit/workflows/`. Read it when
 
 Trivial change (no behavior change, or one obvious fix): go to `execute`.
 Migration (language, framework, infrastructure): `migrate`, which records current behavior before `plan`.
-Session went badly, or a month since the last one: `retro`.
+Session went badly, or the human asks for the monthly check: `retro`.
 
 Plans are session-scoped. Do not commit plan files. Durable decisions go in `.agentkit/project.md` under Decisions.
 
