@@ -1,9 +1,9 @@
 // Managed by agentkit. Do not edit.
 // Cargo: workspace manifests, dependency sources, Cargo.lock, crates.io publish times and yank status.
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import type { CheckResult, DepsConfig, Locked } from './common.ts';
-import { CONFIG_REL, fetchJson, fetchText, inside, pool, readCache, sleep, writeCache } from './common.ts';
+import { CONFIG_REL, expand, fetchJson, fetchText, inside, pool, readCache, sleep, writeCache } from './common.ts';
 import type { Verdict } from './npm.ts';
 import type { TomlTable, TomlValue } from './toml.ts';
 import { parseToml, TomlError } from './toml.ts';
@@ -74,36 +74,6 @@ export function depsOf(root: string, manifestDir: string, doc: TomlTable): Cargo
     }
   }
   return out;
-}
-
-const globRe = (seg: string) =>
-  new RegExp(
-    `^${seg
-      .replace(/[.+^${}()|\\]/g, '\\$&')
-      .replace(/\*/g, '[^/]*')
-      .replace(/\?/g, '[^/]')}$`,
-  );
-
-function expand(root: string, pattern: string): string[] {
-  let dirs = [root];
-  for (const seg of pattern.split('/').filter((s) => s && s !== '.')) {
-    const next: string[] = [];
-    for (const d of dirs) {
-      if (!/[*?]/.test(seg)) {
-        next.push(join(d, seg));
-        continue;
-      }
-      let entries: string[] = [];
-      try {
-        entries = readdirSync(d);
-      } catch {
-        continue;
-      }
-      for (const e of entries.sort()) if (globRe(seg).test(e) && statSync(join(d, e)).isDirectory()) next.push(join(d, e));
-    }
-    dirs = next;
-  }
-  return dirs;
 }
 
 // Manifest paths: the root Cargo.toml plus workspace members (globs expanded, exclude applied).

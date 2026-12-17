@@ -1,6 +1,6 @@
 // Managed by agentkit. Do not edit.
 // Shared config, IO and network helpers for deps.ts.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 export const CONFIG_REL = '.agentkit/deps.json';
@@ -33,6 +33,7 @@ export interface Locked {
   name: string;
   version: string;
   digest?: string; // npm: sha512 SRI from the lockfile; cargo: Cargo.lock sha256 checksum
+  bundled?: boolean; // npm: shipped inside its parent's tarball, so the lockfile has no integrity for it
 }
 
 export interface CheckResult {
@@ -159,3 +160,34 @@ export async function pool<T>(items: T[], n: number, fn: (item: T) => Promise<vo
 }
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const globRe = (seg: string) =>
+  new RegExp(
+    `^${seg
+      .replace(/[.+^${}()|\\]/g, '\\$&')
+      .replace(/\*/g, '[^/]*')
+      .replace(/\?/g, '[^/]')}$`,
+  );
+
+// Directories matching a workspace pattern; `*` and `?` match within one path segment.
+export function expand(root: string, pattern: string): string[] {
+  let dirs = [root];
+  for (const seg of pattern.split('/').filter((s) => s && s !== '.')) {
+    const next: string[] = [];
+    for (const d of dirs) {
+      if (!/[*?]/.test(seg)) {
+        next.push(join(d, seg));
+        continue;
+      }
+      let entries: string[] = [];
+      try {
+        entries = readdirSync(d);
+      } catch {
+        continue;
+      }
+      for (const e of entries.sort()) if (globRe(seg).test(e) && statSync(join(d, e)).isDirectory()) next.push(join(d, e));
+    }
+    dirs = next;
+  }
+  return dirs;
+}

@@ -474,6 +474,28 @@ async function writeWorkspaces(dir: string, wsDeps: DepMap, entries: Record<stri
   await writeFile(join(dir, 'package-lock.json'), json({ name: 'p', version: '1.0.0', lockfileVersion: 3, requires: true, packages }));
 }
 
+test('f2: check verifies lockfile entries of a workspaces-only root and requires its lockfile', async () => {
+  const dir = await project();
+  await writeWorkspaces(dir, { lodash: '^1.0.0' }, { 'node_modules/lodash': lockEntry('lodash', '1.0.0') });
+  const ok = await deps(dir, 'check');
+  assert.equal(ok.status, 0, ok.stderr);
+
+  const evil = { ...lockEntry('lodash', '1.0.0'), resolved: 'https://evil.example/lodash.tgz' };
+  await writeWorkspaces(dir, { lodash: '^1.0.0' }, { 'node_modules/lodash': evil });
+  const r = await deps(dir, 'check');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /evil\.example/);
+
+  await writeWorkspaces(dir, { lodash: '^1.0.0' }, null);
+  const missing = await deps(dir, 'check');
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /package-lock\.json missing/);
+
+  await writeWorkspaces(dir, {}, null);
+  const none = await deps(dir, 'check');
+  assert.equal(none.status, 0, none.stderr);
+});
+
 // ---- guard ----
 
 test('guard denies installing a package that is not allowlisted and allows it once listed', async () => {
