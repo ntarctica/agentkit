@@ -2,6 +2,8 @@
 // Pure: the pr-policy command and `agentkit pr create` gather the facts and call evaluate().
 import type { ContributorFacts } from './contributor.ts';
 import { contributorRule } from './contributor.ts';
+import type { DepChange } from './depchange.ts';
+import { ROOT_LOCKFILES } from './depchange.ts';
 import { matchesAny } from './glob.ts';
 
 export interface PrConfig {
@@ -55,6 +57,7 @@ export interface PolicyInput {
   bots?: string[]; // logins the API reports as type Bot (author, assignees)
   config: PrConfig;
   contributors?: ContributorFacts; // absent: the contributor rule is not evaluated
+  deps?: DepChange | null; // absent: manifests and lockfiles count as high-risk paths
   yoloUntil?: string | null; // AGENTKIT_YOLO_UNTIL repository variable, YYYY-MM-DD
   now?: Date;
 }
@@ -77,8 +80,20 @@ export const SECTIONS = ['Summary', 'Risk', 'Brief and design', 'Tests and gates
 export const COMMIT_TYPES = ['feat', 'fix', 'refactor', 'perf', 'test', 'docs', 'build', 'ci', 'chore', 'revert'] as const;
 const TITLE = new RegExp(`^(${COMMIT_TYPES.join('|')})(\\([a-z0-9-]+\\))?!?: \\S`);
 const MAX_TITLE = 72;
-// High risk whatever the config says: a PR must not be able to relax the rules that judge it.
-export const ALWAYS_HIGH = ['.agentkit/pr.json'];
+// High risk whatever the config says: a PR must not be able to relax the rules that judge it, point the package
+// managers at another registry, or change a lockfile the dependency audit does not read (only root lockfiles).
+export const ALWAYS_HIGH = [
+  '.agentkit/pr.json',
+  '.agentkit/deps.json',
+  '.npmrc',
+  '**/.npmrc',
+  '.cargo/**',
+  '**/.cargo/**',
+  'npm-shrinkwrap.json',
+  '**/npm-shrinkwrap.json',
+  '*/**/package-lock.json',
+  '*/**/Cargo.lock',
+];
 // Harness and policy: the files an agent could change to switch off its own checks. They wait for a person
 // even in yolo mode, and CODEOWNERS covers them.
 export const YOLO_PROTECTED = [
@@ -196,14 +211,22 @@ export function parseReviewRecord(body: string): { record: ReviewRecord | null; 
 }
 
 // Risk tier from the diff, labels and review record. Labels can raise the tier; risk:low is ignored.
-export function riskTier(input: Pick<PolicyInput, 'files' | 'labels' | 'body' | 'config'>): { tier: 'low' | 'high'; reasons: string[] } {
-  const { files, labels, config } = input;
+// A dependency-only change (`deps`) exempts its manifests and root lockfiles, except ALWAYS_HIGH and yolo.keep
+// paths, which include agentkit's own manifest and lockfile when it runs on itself.
+export function riskTier(input: Pick<PolicyInput, 'files' | 'labels' | 'body' | 'config' | 'deps'>): {
+  tier: 'low' | 'high';
+  reasons: string[];
+} {
+  const { files, labels, config, deps } = input;
   const reasons: string[] = [];
   const high = [...config.risk.high, ...ALWAYS_HIGH];
-  const risky = files.filter((f) => matchesAny(f.path, high)).map((f) => f.path);
+  const never = [...ALWAYS_HIGH, ...(config.yolo?.keep ?? [])];
+  const exempt = new Set((deps?.exempt ?? []).filter((p) => !matchesAny(p, never)));
+  const risky = files.filter((f) => !exempt.has(f.path) && matchesAny(f.path, high)).map((f) => f.path);
   if (risky.length)
     reasons.push(`high-risk paths: ${risky.slice(0, 5).join(', ')}${risky.length > 5 ? ` and ${risky.length - 5} more` : ''}`);
-  const lines = files.reduce((s, f) => s + f.additions + f.deletions, 0);
+  const counted = files.filter((f) => !(exempt.has(f.path) && ROOT_LOCKFILES.includes(f.path)));
+  const lines = counted.reduce((s, f) => s + f.additions + f.deletions, 0);
   if (lines > config.risk.maxLowLines) reasons.push(`${lines} changed lines > ${config.risk.maxLowLines}`);
   if (files.length > config.risk.maxLowFiles) reasons.push(`${files.length} changed files > ${config.risk.maxLowFiles}`);
   if (labels.includes('risk:high')) reasons.push('labelled risk:high');
@@ -211,7 +234,10 @@ export function riskTier(input: Pick<PolicyInput, 'files' | 'labels' | 'body' | 
   for (const f of record?.findings ?? []) {
     if (f.severity === 'blocking' && f.recheck === 'open') reasons.push(`blocking finding ${f.id} is still open after recheck`);
   }
-  return { tier: reasons.length ? 'high' : 'low', reasons };
+  const tier = reasons.length ? 'high' : 'low';
+  // Shown, never counted: the dependency verdict explains the tier but does not set it.
+  if (deps && (exempt.size || !deps.exempt.length)) reasons.push(deps.reason);
+  return { tier, reasons };
 }
 
 // Logins of people whose latest review state is APPROVED; a later CHANGES_REQUESTED or DISMISSED cancels an approval.

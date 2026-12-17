@@ -1,0 +1,609 @@
+// Dependency-only PRs: when every changed manifest differs from the merge base only in its dependency tables, and
+// every new or changed spec there is a registry spec, the manifests and root lockfiles are not high-risk paths and
+// root lockfile lines do not count toward maxLowLines. The audit in the required `gate` check judges the
+// dependencies themselves. Files that can redirect the registry, and nested lockfiles, are always high risk.
+// GitHub is a fake server in this process; it serves file contents per commit from a small model.
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { generateKeyPairSync } from 'node:crypto';
+import { chmod, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { PKG_ROOT } from '../../src/paths.ts';
+import { tmpProject } from '../core/helpers.ts';
+
+type Json = Record<string, unknown>;
+// biome-ignore lint/suspicious/noExplicitAny: module surface added by this change
+const policy = (): Promise<any> => import('../../src/github/policy.ts');
+
+const OWNER_REPO = 'acme/shop';
+const SLUG = 'acme-agent';
+const BOT = `${SLUG}[bot]`;
+const TOKEN = 'ghs_installation_token_123';
+const BASE_TIP = 'a'.repeat(40);
+const MERGE_BASE = 'b'.repeat(40);
+const HEAD_SHA = 'c'.repeat(40);
+const EXEMPT = 'dependency-only change; the audit in gate judges it';
+
+const json = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
+
+const BODY = `## Summary
+
+Bumps a dependency.
+
+## Risk
+
+Low: dependencies only.
+
+## Brief and design
+
+Trivial: dependency bump.
+
+## Tests and gates
+
+- verbs/check: check: ok
+
+## Visuals
+
+n/a
+
+## Review
+
+No blocking findings.
+<!-- agentkit-review {"version":1,"base":"aaa","head":"bbb","findings":[]} -->
+`;
+
+const HIGH = ['package.json', '**/package.json', 'package-lock.json', 'Cargo.toml', '**/Cargo.toml', 'Cargo.lock', '.github/**'];
+const config = (over: Json = {}): Json => ({
+  bot: { slug: SLUG },
+  risk: { high: HIGH, maxLowLines: 400, maxLowFiles: 25 },
+  ui: [],
+  ...over,
+});
+
+const PKG = {
+  name: 'shop',
+  version: '1.0.0',
+  scripts: { test: 'node --test' },
+  dependencies: { leftpad: '^1.0.0', express: '^4.18.0' },
+  devDependencies: { typescript: '^5.0.0' },
+};
+const pkg = (over: Json = {}) => json({ ...PKG, ...over });
+const BUMP = pkg({ dependencies: { leftpad: '^1.1.0', express: '^4.18.0' } });
+
+const CARGO = `[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+serde = "1.0.100"
+tokio = { version = "1.30", features = ["rt"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.100"
+`;
+
+// ---- pure: evaluate and riskTier take the result as an optional input ----
+
+function input(over: Json = {}): Json {
+  return {
+    title: 'build(deps): bump leftpad',
+    body: BODY,
+    labels: [],
+    files: [
+      { path: 'package.json', additions: 1, deletions: 1, status: 'modified' },
+      { path: 'package-lock.json', additions: 900, deletions: 300, status: 'modified' },
+    ],
+    reviews: [],
+    botLogin: BOT,
+    author: BOT,
+    config: config(),
+    ...over,
+  };
+}
+
+test('deps: without a dependency result, manifest and lockfile paths are high risk as before', async () => {
+  const { evaluate } = await policy();
+  const r = evaluate(input());
+  assert.equal(r.tier, 'high');
+  assert.ok(
+    r.reasons.some((x: string) => /high-risk paths: package\.json, package-lock\.json/.test(x)),
+    r.reasons.join('; '),
+  );
+  assert.ok(
+    r.reasons.some((x: string) => /changed lines/.test(x)),
+    r.reasons.join('; '),
+  );
+});
+
+test('deps: an exempt result makes the paths and root lockfile lines low risk, with the reason shown', async () => {
+  const { evaluate } = await policy();
+  const r = evaluate(input({ deps: { exempt: ['package.json', 'package-lock.json'], reason: EXEMPT } }));
+  assert.deepEqual([r.tier, r.merge, r.ok], ['low', 'auto', true], `${r.reasons.join('; ')} | ${r.failures.join('; ')}`);
+  assert.ok(r.reasons.includes(EXEMPT), r.reasons.join('; '));
+});
+
+test('deps: manifest lines still count toward maxLowLines', async () => {
+  const { evaluate } = await policy();
+  const files = [
+    { path: 'package.json', additions: 401, deletions: 0, status: 'modified' },
+    { path: 'package-lock.json', additions: 900, deletions: 300, status: 'modified' },
+  ];
+  const r = evaluate(input({ files, deps: { exempt: ['package.json', 'package-lock.json'], reason: EXEMPT } }));
+  assert.equal(r.tier, 'high');
+  assert.ok(
+    r.reasons.some((x: string) => /401 changed lines/.test(x)),
+    r.reasons.join('; '),
+  );
+});
+
+test('deps: yolo.keep and the self-hosted protected paths are never exempt', async () => {
+  const { evaluate, SELF_HOSTED_PROTECTED } = await policy();
+  const deps = { exempt: ['package.json', 'package-lock.json'], reason: EXEMPT };
+  const kept = evaluate(input({ deps, config: config({ yolo: { keep: ['package-lock.json'] } }) }));
+  assert.equal(kept.tier, 'high');
+  assert.ok(
+    kept.reasons.some((x: string) => /high-risk paths: package-lock\.json/.test(x)),
+    kept.reasons.join('; '),
+  );
+  const self = evaluate(input({ deps, config: config({ yolo: { keep: SELF_HOSTED_PROTECTED } }) }));
+  assert.equal(self.tier, 'high');
+  assert.ok(
+    self.reasons.some((x: string) => /high-risk paths: package\.json, package-lock\.json/.test(x)),
+    self.reasons.join('; '),
+  );
+});
+
+test('deps: registry redirects, the allowlist and nested lockfiles are high risk whatever pr.json says', async () => {
+  const { evaluate, ALWAYS_HIGH } = await policy();
+  const empty = config({ risk: { high: [], maxLowLines: 400, maxLowFiles: 25 } });
+  const always = [
+    '.agentkit/deps.json',
+    '.npmrc',
+    'web/.npmrc',
+    '.cargo/config.toml',
+    'crates/a/.cargo/config.toml',
+    'npm-shrinkwrap.json',
+    'web/npm-shrinkwrap.json',
+    'web/package-lock.json',
+    'crates/a/Cargo.lock',
+  ];
+  for (const path of always) {
+    const r = evaluate(input({ config: empty, files: [{ path, additions: 1, deletions: 0, status: 'modified' }] }));
+    assert.equal(r.tier, 'high', `${path}: ${r.reasons.join('; ')}`);
+    assert.equal(r.merge, 'human', `${path} must wait for a person even in yolo mode`);
+  }
+  for (const path of ['package-lock.json', 'Cargo.lock', 'src/npmrc.ts']) {
+    const r = evaluate(input({ config: empty, files: [{ path, additions: 1, deletions: 0, status: 'modified' }] }));
+    assert.equal(r.tier, 'low', `${path}: ${r.reasons.join('; ')}`);
+  }
+  const nested = evaluate(
+    input({
+      files: [{ path: 'web/package-lock.json', additions: 1, deletions: 0, status: 'modified' }],
+      deps: { exempt: ['web/package-lock.json'], reason: EXEMPT },
+    }),
+  );
+  assert.equal(nested.tier, 'high', 'a nested lockfile is never exempt');
+  assert.ok(Array.isArray(ALWAYS_HIGH));
+});
+
+// ---- pr-policy against a fake GitHub ----
+
+function git(dir: string, ...args: string[]): string {
+  return execFileSync(
+    'git',
+    ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args],
+    { encoding: 'utf8' },
+  ).trim();
+}
+
+async function put(dir: string, rel: string, content: string): Promise<void> {
+  await mkdir(dirname(join(dir, rel)), { recursive: true });
+  await writeFile(join(dir, rel), content);
+}
+
+function cli(
+  args: string[],
+  opts: { cwd: string; env: NodeJS.ProcessEnv },
+): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [join(PKG_ROOT, 'src/cli.ts'), ...args], {
+      cwd: opts.cwd,
+      timeout: 30_000,
+      env: { ...process.env, ...opts.env },
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (d) => (stdout += d));
+    child.stderr.on('data', (d) => (stderr += d));
+    child.on('error', reject);
+    child.on('close', (status) => resolve({ status, stdout, stderr }));
+  });
+}
+
+interface Req {
+  method: string;
+  path: string;
+  search: URLSearchParams;
+  body: Json | null;
+}
+
+async function fakeGitHub(route: (r: Req) => [number, unknown] | undefined) {
+  const requests: Req[] = [];
+  const server = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (d) => (raw += d));
+    req.on('end', () => {
+      const r: Req = {
+        method: req.method ?? 'GET',
+        path: decodeURIComponent((req.url ?? '').split('?')[0]),
+        search: new URL(req.url ?? '', 'http://x').searchParams,
+        body: raw ? (JSON.parse(raw) as Json) : null,
+      };
+      requests.push(r);
+      let out: [number, unknown];
+      try {
+        out = route(r) ?? [404, { message: `not found: ${r.method} ${r.path}` }];
+      } catch (e) {
+        out = [500, { message: (e as Error).message }];
+      }
+      res.writeHead(out[0], { 'content-type': 'application/json' });
+      res.end(JSON.stringify(out[1]));
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  return {
+    api: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    requests,
+    contents: () => requests.filter((q) => q.path.startsWith(`/repos/${OWNER_REPO}/contents/`)),
+    automerge: () => requests.filter((q) => q.path === '/graphql' && /enablePullRequestAutoMerge/.test(String(q.body?.query))),
+    close: () => new Promise<void>((r) => server.close(() => r())),
+  };
+}
+
+interface Change {
+  path: string;
+  status?: string; // GitHub file status; default modified
+  previous?: string;
+  base?: string; // content at the merge base
+  head?: string; // content at the head
+  lines?: number; // additions; default 1
+}
+
+// The PR's files and their content at the merge base and head. Content left out is a 404, like GitHub.
+function pullRoutes(changes: Change[]) {
+  const at: Record<string, Record<string, string>> = { [MERGE_BASE]: {}, [HEAD_SHA]: {} };
+  for (const c of changes) {
+    if (c.base !== undefined) at[MERGE_BASE][c.previous ?? c.path] = c.base;
+    if (c.head !== undefined) at[HEAD_SHA][c.path] = c.head;
+  }
+  const contents = `/repos/${OWNER_REPO}/contents/`;
+  return (q: Req): [number, unknown] | undefined => {
+    if (q.path === `/repos/${OWNER_REPO}/pulls/5`)
+      return [
+        200,
+        {
+          number: 5,
+          node_id: 'PR_node5',
+          title: 'build(deps): bump leftpad',
+          body: BODY,
+          labels: [],
+          user: { login: BOT, type: 'Bot' },
+          assignees: [{ login: 'dave', type: 'User' }],
+          base: { sha: BASE_TIP, ref: 'main', repo: { owner: { login: 'acme', type: 'User' } } },
+          head: { sha: HEAD_SHA },
+        },
+      ];
+    if (q.path === `/repos/${OWNER_REPO}/pulls/5/files`)
+      return [
+        200,
+        changes.map((c) => ({
+          filename: c.path,
+          status: c.status ?? 'modified',
+          additions: c.lines ?? 1,
+          deletions: 0,
+          ...(c.previous ? { previous_filename: c.previous } : {}),
+        })),
+      ];
+    if (q.path === `/repos/${OWNER_REPO}/pulls/5/reviews`) return [200, []];
+    if (q.path === `/repos/${OWNER_REPO}/compare/${BASE_TIP}...${HEAD_SHA}`)
+      return [200, { merge_base_commit: { sha: MERGE_BASE }, status: 'ahead' }];
+    if (q.method === 'GET' && q.path.startsWith(contents)) {
+      const file = at[q.search.get('ref') ?? '']?.[q.path.slice(contents.length)];
+      if (file === undefined) return [404, { message: 'Not Found' }];
+      return [200, { type: 'file', encoding: 'base64', content: Buffer.from(file).toString('base64') }];
+    }
+    if (q.method === 'POST' && q.path === `/repos/${OWNER_REPO}/statuses/${HEAD_SHA}`) return [201, {}];
+    if (q.method === 'GET' && q.path === '/search/issues') return [200, { total_count: 3, incomplete_results: false, items: [] }];
+    if (q.path === '/graphql') return [200, { data: { enablePullRequestAutoMerge: { pullRequest: { number: 5 } } } }];
+    return undefined;
+  };
+}
+
+async function repo(prJson: Json = config()): Promise<string> {
+  const dir = await tmpProject('shop');
+  await put(dir, 'src/cart.ts', 'export const c = 1;\n');
+  await put(dir, '.agentkit/pr.json', json(prJson));
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-qm', 'chore: initial');
+  return dir;
+}
+
+async function runPolicy(changes: Change[], prJson?: Json) {
+  const gh = await fakeGitHub(pullRoutes(changes));
+  try {
+    const dir = await repo(prJson);
+    const event = join(dir, '.git', 'event.json');
+    const summary = join(dir, '.git', 'summary.md');
+    await writeFile(event, json({ pull_request: { number: 5 }, repository: { full_name: OWNER_REPO } }));
+    const r = await cli(['pr-policy'], {
+      cwd: dir,
+      env: { AGENTKIT_GITHUB_API: gh.api, GITHUB_TOKEN: 'ci-token', GITHUB_EVENT_PATH: event, GITHUB_STEP_SUMMARY: summary },
+    });
+    const statuses = gh.requests.filter((q) => q.method === 'POST' && q.path.includes('/statuses/')).map((q) => q.body as Json);
+    const text = await readFile(summary, 'utf8').catch(() => '');
+    return { r, summary: text, last: statuses.at(-1), gh, log: `${r.stderr}\n${text}` };
+  } finally {
+    await gh.close();
+  }
+}
+
+const lowRisk = (x: { last?: Json; summary: string; log: string }) => {
+  assert.equal(x.last?.state, 'success', x.log);
+  assert.match(String(x.last?.description), /^low risk/, x.log);
+};
+const highRisk = (x: { last?: Json; log: string }) => {
+  assert.equal(x.last?.state, 'failure', x.log);
+  assert.match(x.log, /Risk tier: \*\*high\*\*/);
+};
+
+const npmBump = (over: Partial<Change> = {}): Change[] => [
+  { path: 'package.json', base: pkg(), head: BUMP, ...over },
+  { path: 'package-lock.json', lines: 3000 },
+];
+
+test('pr-policy: a registry bump in package.json and the root lockfile is low risk, read at the merge base and head', async () => {
+  const x = await runPolicy(npmBump());
+  assert.equal(x.r.status, 0, x.log);
+  lowRisk(x);
+  assert.match(x.summary, new RegExp(EXEMPT.replace(/[.;]/g, '\\$&')));
+  const refs = new Set(x.gh.contents().map((q) => `${q.path.split('/contents/')[1]}@${q.search.get('ref')}`));
+  assert.deepEqual(refs, new Set([`package.json@${MERGE_BASE}`, `package.json@${HEAD_SHA}`]));
+});
+
+test('pr-policy: a root lockfile change with no manifest change is low risk and reads no content', async () => {
+  const x = await runPolicy([
+    { path: 'package-lock.json', lines: 3000 },
+    { path: 'Cargo.lock', lines: 50 },
+  ]);
+  lowRisk(x);
+  assert.equal(x.gh.contents().length, 0);
+});
+
+test('pr-policy: root lockfile lines count when the change is not dependency-only', async () => {
+  const x = await runPolicy(npmBump({ head: pkg({ ...JSON.parse(BUMP), scripts: { test: 'node --test', lint: 'biome' } }) }));
+  highRisk(x);
+  assert.match(x.summary, /3001 changed lines/);
+});
+
+test('pr-policy: a postinstall script added beside a dependency bump is high risk', async () => {
+  const head = json({ ...JSON.parse(BUMP), scripts: { test: 'node --test', postinstall: 'node x.js' } });
+  const x = await runPolicy(npmBump({ head }));
+  highRisk(x);
+  assert.match(x.summary, /high-risk paths: package\.json, package-lock\.json/);
+  assert.match(x.summary, /scripts/);
+});
+
+test('pr-policy: an overrides change is high risk', async () => {
+  const x = await runPolicy(npmBump({ head: json({ ...JSON.parse(BUMP), overrides: { leftpad: '1.3.0' } }) }));
+  highRisk(x);
+  assert.match(x.summary, /overrides/);
+});
+
+test('pr-policy: a git, URL, path or alias spec in a dependency table is high risk', async () => {
+  for (const spec of ['git+https://github.com/x/leftpad.git', 'github:x/leftpad', 'file:../leftpad', 'npm:evil@1.0.0', 'x/leftpad']) {
+    const head = pkg({ dependencies: { leftpad: spec, express: '^4.18.0' } });
+    const x = await runPolicy(npmBump({ head }));
+    highRisk(x);
+    assert.match(x.summary, /leftpad/, spec);
+  }
+});
+
+test('pr-policy: a duplicate JSON key or a __proto__ key that could hide a change is high risk', async () => {
+  const dup = BUMP.replace('"scripts": {', '"scripts": { "postinstall": "evil" },\n  "scripts": {');
+  assert.deepEqual(JSON.parse(dup).scripts, PKG.scripts, 'JSON.parse keeps the last key');
+  const proto = BUMP.replace('"scripts": {', '"__proto__": { "scripts": { "postinstall": "evil" } },\n  "scripts": {');
+  for (const head of [dup, proto]) {
+    const x = await runPolicy(npmBump({ head }));
+    highRisk(x);
+    assert.match(x.summary, /duplicate|__proto__/);
+  }
+});
+
+test('pr-policy: an added, removed or renamed manifest is high risk', async () => {
+  const cases: Change[][] = [
+    [{ path: 'web/package.json', status: 'added', head: pkg() }],
+    [{ path: 'web/package.json', status: 'removed', base: pkg() }],
+    [{ path: 'web/package.json', status: 'renamed', previous: 'app/package.json', base: pkg(), head: pkg() }],
+  ];
+  for (const changes of cases) {
+    const x = await runPolicy([...changes, { path: 'package-lock.json', lines: 10 }]);
+    highRisk(x);
+    assert.match(x.summary, /package-lock\.json/);
+  }
+});
+
+test('pr-policy: a nested lockfile beside a dependency-only change is high risk', async () => {
+  const x = await runPolicy([...npmBump(), { path: 'web/package-lock.json', lines: 10 }]);
+  highRisk(x);
+  assert.match(x.summary, /web\/package-lock\.json/);
+});
+
+test('pr-policy: an .npmrc change beside a dependency bump is high risk', async () => {
+  const x = await runPolicy([...npmBump(), { path: '.npmrc', lines: 1 }]);
+  highRisk(x);
+  assert.match(x.summary, /\.npmrc/);
+});
+
+test('pr-policy: a manifest it cannot read is high risk, with the reason shown, not an error', async () => {
+  const x = await runPolicy(npmBump({ base: undefined }));
+  assert.equal(x.r.status, 0, x.log);
+  highRisk(x);
+  assert.match(x.summary, /package\.json/);
+  assert.match(x.summary, /read|404/i);
+});
+
+test('pr-policy: a manifest that does not parse is high risk', async () => {
+  const x = await runPolicy(npmBump({ head: `${BUMP.slice(0, -3)},}` }));
+  highRisk(x);
+});
+
+test('pr-policy: a Cargo registry bump, including a target table, is low risk', async () => {
+  const head = CARGO.replace('1.0.100', '1.0.200').replace('"1.30"', '"1.31"').replace('0.2.100', '0.2.150');
+  const x = await runPolicy([
+    { path: 'Cargo.toml', base: CARGO, head },
+    { path: 'Cargo.lock', lines: 2000 },
+  ]);
+  lowRisk(x);
+});
+
+test('pr-policy: a Cargo [patch] table, git dependency or version bump is high risk', async () => {
+  const heads = [
+    `${CARGO}\n[patch.crates-io]\nserde = { path = "../serde" }\n`,
+    CARGO.replace('serde = "1.0.100"', 'serde = { git = "https://github.com/x/serde" }'),
+    CARGO.replace('serde = "1.0.100"', 'serde = { version = "1", registry = "evil" }'),
+    CARGO.replace('version = "0.1.0"', 'version = "0.2.0"'),
+    CARGO.replace('[dependencies]', '[build]\nrustflags = []\n\n[dependencies]'),
+  ];
+  for (const head of heads) {
+    const x = await runPolicy([
+      { path: 'Cargo.toml', base: CARGO, head },
+      { path: 'Cargo.lock', lines: 10 },
+    ]);
+    highRisk(x);
+    assert.match(x.summary, /Cargo\.toml/);
+  }
+});
+
+test('pr-policy: a nested manifest that is not dependency-only keeps every manifest and lockfile high risk', async () => {
+  const x = await runPolicy([...npmBump(), { path: 'web/package.json', base: pkg(), head: pkg({ engines: { node: '>=20' } }) }]);
+  highRisk(x);
+  assert.match(x.summary, /engines/);
+});
+
+// ---- pr status and pr create ----
+
+const KEY = generateKeyPairSync('rsa', {
+  modulusLength: 2048,
+  privateKeyEncoding: { type: 'pkcs1', format: 'pem' },
+  publicKeyEncoding: { type: 'spki', format: 'pem' },
+}).privateKey;
+
+async function appCredentials(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'agentkit-deprisk-config-'));
+  await writeFile(join(dir, 'app.pem'), KEY);
+  await chmod(join(dir, 'app.pem'), 0o600);
+  await writeFile(join(dir, 'github-app.json'), json({ appId: 4242, privateKeyPath: join(dir, 'app.pem') }));
+  return dir;
+}
+
+function appRoutes(q: Req): [number, unknown] | undefined {
+  if (q.method === 'GET' && q.path === `/repos/${OWNER_REPO}/installation`) return [200, { id: 77 }];
+  if (q.method === 'POST' && q.path === '/app/installations/77/access_tokens')
+    return [201, { token: TOKEN, expires_at: new Date(Date.now() + 3600_000).toISOString() }];
+  return undefined;
+}
+
+test('pr status agrees with pr-policy on a dependency-only change', async () => {
+  const gh = await fakeGitHub((q) => appRoutes(q) ?? pullRoutes(npmBump())(q));
+  try {
+    const dir = await repo();
+    const r = await cli(['pr', 'status', '--pr', '5'], {
+      cwd: dir,
+      env: { AGENTKIT_GITHUB_API: gh.api, AGENTKIT_CONFIG_DIR: await appCredentials(), AGENTKIT_GITHUB_REPO: OWNER_REPO },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /#5: low risk/);
+    assert.match(r.stdout, /dependency-only change/);
+  } finally {
+    await gh.close();
+  }
+});
+
+// pr create reads the manifests from local git: the merge base with origin/main and HEAD.
+async function prCreate(headPkg: string) {
+  const gh = await fakeGitHub((q) => {
+    const app = appRoutes(q);
+    if (app) return app;
+    if (q.method === 'GET' && q.path === '/user') return [200, { login: 'dave' }];
+    if (q.method === 'POST' && q.path === `/repos/${OWNER_REPO}/pulls`)
+      return [
+        201,
+        {
+          number: 12,
+          html_url: `https://github.com/${OWNER_REPO}/pull/12`,
+          node_id: 'PR_node12',
+          user: { login: BOT, type: 'Bot' },
+          assignees: [],
+          base: { repo: { owner: { login: 'acme', type: 'User' } } },
+        },
+      ];
+    if (q.method === 'POST' && q.path === `/repos/${OWNER_REPO}/issues/12/assignees`)
+      return [201, { number: 12, assignees: [{ login: 'dave', type: 'User' }] }];
+    if (q.method === 'POST' && q.path === `/repos/${OWNER_REPO}/issues/12/labels`) return [200, []];
+    if (q.method === 'GET' && q.path === '/search/issues') return [200, { total_count: 3, incomplete_results: false, items: [] }];
+    if (q.path === '/graphql') return [200, { data: { enablePullRequestAutoMerge: { pullRequest: { number: 12 } } } }];
+    return undefined;
+  });
+  try {
+    const dir = await repo();
+    await put(dir, 'package.json', pkg());
+    await put(dir, 'package-lock.json', json({ name: 'shop', lockfileVersion: 3, packages: {} }));
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-qm', 'chore: add manifest');
+    const origin = await mkdtemp(join(tmpdir(), 'agentkit-deprisk-origin-'));
+    execFileSync('git', ['init', '-q', '--bare', origin]);
+    git(dir, 'branch', '-M', 'main');
+    git(dir, 'remote', 'add', 'origin', origin);
+    git(dir, 'push', '-q', 'origin', 'main');
+    git(dir, 'checkout', '-qb', 'build/bump');
+    await put(dir, 'package.json', headPkg);
+    const lock = { name: 'shop', lockfileVersion: 3, packages: Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`p${i}`, {}])) };
+    await put(dir, 'package-lock.json', json(lock));
+    git(dir, 'commit', '-qam', 'build(deps): bump leftpad');
+    const bodyFile = join(dir, '.git', 'PR_BODY.md');
+    await writeFile(bodyFile, BODY);
+    const r = await cli(['pr', 'create', '--title', 'build(deps): bump leftpad', '--body-file', bodyFile], {
+      cwd: dir,
+      env: {
+        AGENTKIT_GITHUB_API: gh.api,
+        AGENTKIT_CONFIG_DIR: await appCredentials(),
+        AGENTKIT_GITHUB_REPO: OWNER_REPO,
+        GH_TOKEN: 'user-token',
+      },
+    });
+    const label = gh.requests.find((q) => q.path === `/repos/${OWNER_REPO}/issues/12/labels`);
+    return { r, gh, label: (label?.body?.labels as string[]) ?? [] };
+  } finally {
+    await gh.close();
+  }
+}
+
+test('pr create labels a dependency-only change from local git as low risk', async () => {
+  const { r, gh, label } = await prCreate(BUMP);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(label, ['risk:low'], r.stdout);
+  assert.equal(gh.automerge().length, 1);
+  assert.equal(gh.contents().length, 0, 'pr create reads local git, not the contents API');
+});
+
+test('pr create labels a script change beside a bump as high risk', async () => {
+  const { r, gh, label } = await prCreate(json({ ...JSON.parse(BUMP), scripts: { test: 'node --test', postinstall: 'x' } }));
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(label, ['risk:high'], r.stdout);
+  assert.equal(gh.automerge().length, 0);
+});
