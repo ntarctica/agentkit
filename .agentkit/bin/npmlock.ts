@@ -229,7 +229,7 @@ export async function registryInfo(root: string, pkgs: Locked[]): Promise<Regist
   await pool(missing, 8, async (name) => {
     let doc: { time?: Record<string, string>; versions?: Record<string, { dist?: { integrity?: string } }> };
     try {
-      doc = (await fetchJson(`${base}/${name.replace('/', '%2f')}`)) as typeof doc;
+      doc = (await fetchJson(`${base}/${name.replaceAll('/', '%2f')}`)) as typeof doc;
     } catch (e) {
       if (e instanceof NotFound) return;
       throw e;
