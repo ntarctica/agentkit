@@ -1,6 +1,6 @@
 // Managed by agentkit. Do not edit.
 // Shared config, IO and network helpers for deps.ts.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 export const CONFIG_REL = '.agentkit/deps.json';
@@ -32,6 +32,8 @@ export interface Locked {
   ecosystem: Ecosystem;
   name: string;
   version: string;
+  digest?: string; // npm: sha512 SRI from the lockfile; cargo: Cargo.lock sha256 checksum
+  bundled?: boolean; // npm: shipped inside its parent's tarball, so the lockfile has no integrity for it
 }
 
 export interface CheckResult {
@@ -40,6 +42,8 @@ export interface CheckResult {
 }
 
 export class NetworkError extends Error {}
+// HTTP 404: the registry does not know the name. A finding for that package, not an outage.
+export class NotFound extends NetworkError {}
 
 export function readJson<T>(path: string, root = process.cwd()): T | null {
   if (!existsSync(path)) return null;
@@ -100,6 +104,7 @@ async function request(url: string, init?: RequestInit): Promise<Response> {
     const cause = (e as { cause?: { code?: string } }).cause?.code;
     throw new NetworkError(`${url} unreachable: ${cause ?? (e as Error).message}`);
   }
+  if (res.status === 404) throw new NotFound(`${url}: HTTP 404`);
   if (!res.ok) throw new NetworkError(`${url}: HTTP ${res.status}`);
   return res;
 }
@@ -135,8 +140,12 @@ export async function osvVulns(pkgs: Locked[]): Promise<Map<string, string[]>> {
   return out;
 }
 
-// Publish-time cache: name@version -> ISO time. Publish times never change, so entries never expire.
+// Registry caches: name@version -> immutable value (publish time, integrity), so entries never expire.
+// Under CI they are neither read nor written: a committed cache must not feed the gate.
+const inCi = () => Boolean(process.env.CI);
+
 export function readCache(root: string, file: string): Record<string, string> {
+  if (inCi()) return {};
   try {
     return readJson<Record<string, string>>(join(root, STATE_REL, file), root) ?? {};
   } catch {
@@ -145,6 +154,7 @@ export function readCache(root: string, file: string): Record<string, string> {
 }
 
 export function writeCache(root: string, file: string, cache: Record<string, string>): void {
+  if (inCi()) return;
   writeJson(join(root, STATE_REL, file), cache, false);
 }
 
@@ -158,3 +168,34 @@ export async function pool<T>(items: T[], n: number, fn: (item: T) => Promise<vo
 }
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const globRe = (seg: string) =>
+  new RegExp(
+    `^${seg
+      .replace(/[.+^${}()|\\]/g, '\\$&')
+      .replace(/\*/g, '[^/]*')
+      .replace(/\?/g, '[^/]')}$`,
+  );
+
+// Directories matching a workspace pattern; `*` and `?` match within one path segment.
+export function expand(root: string, pattern: string): string[] {
+  let dirs = [root];
+  for (const seg of pattern.split('/').filter((s) => s && s !== '.')) {
+    const next: string[] = [];
+    for (const d of dirs) {
+      if (!/[*?]/.test(seg)) {
+        next.push(join(d, seg));
+        continue;
+      }
+      let entries: string[] = [];
+      try {
+        entries = readdirSync(d);
+      } catch {
+        continue;
+      }
+      for (const e of entries.sort()) if (globRe(seg).test(e) && statSync(join(d, e)).isDirectory()) next.push(join(d, e));
+    }
+    dirs = next;
+  }
+  return dirs;
+}

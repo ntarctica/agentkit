@@ -1,9 +1,9 @@
 // Managed by agentkit. Do not edit.
 // Cargo: workspace manifests, dependency sources, Cargo.lock, crates.io publish times and yank status.
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import type { CheckResult, DepsConfig, Locked } from './common.ts';
-import { CONFIG_REL, fetchJson, fetchText, inside, pool, readCache, sleep, writeCache } from './common.ts';
+import { CONFIG_REL, expand, fetchJson, fetchText, inside, NotFound, pool, readCache, sleep, writeCache } from './common.ts';
 import type { Verdict } from './npm.ts';
 import type { TomlTable, TomlValue } from './toml.ts';
 import { parseToml, TomlError } from './toml.ts';
@@ -76,36 +76,6 @@ export function depsOf(root: string, manifestDir: string, doc: TomlTable): Cargo
   return out;
 }
 
-const globRe = (seg: string) =>
-  new RegExp(
-    `^${seg
-      .replace(/[.+^${}()|\\]/g, '\\$&')
-      .replace(/\*/g, '[^/]*')
-      .replace(/\?/g, '[^/]')}$`,
-  );
-
-function expand(root: string, pattern: string): string[] {
-  let dirs = [root];
-  for (const seg of pattern.split('/').filter((s) => s && s !== '.')) {
-    const next: string[] = [];
-    for (const d of dirs) {
-      if (!/[*?]/.test(seg)) {
-        next.push(join(d, seg));
-        continue;
-      }
-      let entries: string[] = [];
-      try {
-        entries = readdirSync(d);
-      } catch {
-        continue;
-      }
-      for (const e of entries.sort()) if (globRe(seg).test(e) && statSync(join(d, e)).isDirectory()) next.push(join(d, e));
-    }
-    dirs = next;
-  }
-  return dirs;
-}
-
 // Manifest paths: the root Cargo.toml plus workspace members (globs expanded, exclude applied).
 export function manifests(root: string): string[] {
   const rootManifest = join(root, 'Cargo.toml');
@@ -133,6 +103,23 @@ export function allDeps(root: string): Array<CargoDep & { manifest: string }> {
   return out;
 }
 
+// Package names of workspace members and of path dependencies inside the repository, followed transitively.
+function localCrates(root: string): Set<string> {
+  const names = new Set<string>();
+  const queue = manifests(root);
+  const seen = new Set<string>();
+  for (let m = queue.shift(); m !== undefined; m = queue.shift()) {
+    if (seen.has(m) || !existsSync(m)) continue;
+    seen.add(m);
+    const doc = parseFile(root, m);
+    if (isTable(doc.package) && typeof doc.package.name === 'string') names.add(doc.package.name);
+    for (const d of depsOf(root, dirname(m), doc)) {
+      if (d.source === 'path' && !d.outside) queue.push(join(resolve(dirname(m), d.detail), 'Cargo.toml'));
+    }
+  }
+  return names;
+}
+
 export function seed(root: string): string[] {
   return [
     ...new Set(
@@ -143,7 +130,7 @@ export function seed(root: string): string[] {
   ].sort();
 }
 
-function lockPackages(root: string): Array<{ name: string; version: string; source?: string }> | null {
+function lockPackages(root: string): Array<{ name: string; version: string; source?: string; checksum?: string }> | null {
   const path = join(root, 'Cargo.lock');
   if (!existsSync(path)) return null;
   const doc = parseFile(root, path);
@@ -152,6 +139,7 @@ function lockPackages(root: string): Array<{ name: string; version: string; sour
     name: String(p.name),
     version: String(p.version),
     source: typeof p.source === 'string' ? p.source : undefined,
+    checksum: typeof p.checksum === 'string' ? p.checksum : undefined,
   }));
 }
 
@@ -159,9 +147,11 @@ export function check(root: string, cfg: DepsConfig | null): CheckResult {
   if (!existsSync(join(root, 'Cargo.toml'))) return { errors: [], manifest: false };
   let deps: Array<CargoDep & { manifest: string }>;
   let lock: ReturnType<typeof lockPackages>;
+  let local: Set<string>;
   try {
     deps = allDeps(root);
     lock = lockPackages(root);
+    local = localCrates(root);
   } catch (e) {
     if (e instanceof ManifestError) return { errors: [e.message], manifest: true };
     throw e;
@@ -180,6 +170,16 @@ export function check(root: string, cfg: DepsConfig | null): CheckResult {
     if (d.source !== 'path' && !allow.has(d.name)) errors.push(`${d.name} ${where(d)} is not in ${CONFIG_REL} cargo.allow`);
   }
 
+  for (const p of lock ?? []) {
+    const id = `Cargo.lock ${p.name}@${p.version}`;
+    if (p.source === undefined) {
+      if (!local.has(p.name)) errors.push(`${id}: no source, and not a workspace member or path dependency in the repository`);
+      continue;
+    }
+    if (!CRATES_IO.test(p.source)) errors.push(`${id}: source "${p.source}" is not crates.io`);
+    else if (!p.checksum) errors.push(`${id}: no checksum; run \`cargo update --workspace\``);
+  }
+
   const registry = [...new Set(deps.filter((d) => d.source === 'registry').map((d) => d.name))];
   if (registry.length) {
     if (lock === null) {
@@ -196,7 +196,9 @@ export function check(root: string, cfg: DepsConfig | null): CheckResult {
 export function locked(root: string): Locked[] {
   const seen = new Map<string, Locked>();
   for (const p of lockPackages(root) ?? []) {
-    if (p.source && CRATES_IO.test(p.source)) seen.set(`${p.name}@${p.version}`, { ecosystem: 'cargo', name: p.name, version: p.version });
+    if (p.source && CRATES_IO.test(p.source)) {
+      seen.set(`${p.name}@${p.version}`, { ecosystem: 'cargo', name: p.name, version: p.version, digest: p.checksum });
+    }
   }
   return [...seen.values()];
 }
@@ -215,9 +217,13 @@ export async function publishTimes(root: string, pkgs: Locked[]): Promise<Map<st
   const interval = apiInterval(base);
   for (const [n, name] of missing.entries()) {
     if (n > 0 && interval > 0) await sleep(interval);
-    const doc = (await fetchJson(`${base}/api/v1/crates/${encodeURIComponent(name)}`)) as {
-      versions?: Array<{ num: string; created_at: string }>;
-    };
+    let doc: { versions?: Array<{ num: string; created_at: string }> };
+    try {
+      doc = (await fetchJson(`${base}/api/v1/crates/${encodeURIComponent(name)}`)) as typeof doc;
+    } catch (e) {
+      if (e instanceof NotFound) continue;
+      throw e;
+    }
     for (const v of doc.versions ?? []) cache[`${name}@${v.num}`] = v.created_at;
   }
   if (missing.length) writeCache(root, 'crates-times.json', cache);
@@ -232,16 +238,27 @@ export function sparsePath(name: string): string {
   return `${n.slice(0, 2)}/${n.slice(2, 4)}/${n}`;
 }
 
-// name@version -> yanked. Fetched every run: a version can be yanked after it was published.
-export async function yanked(pkgs: Locked[]): Promise<Map<string, boolean>> {
+export interface IndexEntry {
+  yanked: boolean;
+  cksum: string; // sha256 of the .crate file
+}
+
+// name@version -> sparse index entry. Fetched every run: a version can be yanked after it was published.
+export async function indexEntries(pkgs: Locked[]): Promise<Map<string, IndexEntry>> {
   const base = (process.env.AGENTKIT_CRATES_INDEX ?? 'https://index.crates.io').replace(/\/$/, '');
-  const out = new Map<string, boolean>();
+  const out = new Map<string, IndexEntry>();
   await pool([...new Set(pkgs.map((p) => p.name))], 8, async (name) => {
-    const text = await fetchText(`${base}/${sparsePath(name)}`);
+    let text: string;
+    try {
+      text = await fetchText(`${base}/${sparsePath(name)}`);
+    } catch (e) {
+      if (e instanceof NotFound) return;
+      throw e;
+    }
     for (const line of text.split('\n')) {
       if (!line.trim()) continue;
-      const e = JSON.parse(line) as { vers: string; yanked?: boolean };
-      out.set(`${name}@${e.vers}`, e.yanked === true);
+      const e = JSON.parse(line) as { vers: string; yanked?: boolean; cksum?: string };
+      out.set(`${name}@${e.vers}`, { yanked: e.yanked === true, cksum: String(e.cksum ?? '') });
     }
   });
   return out;
