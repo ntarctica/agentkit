@@ -402,7 +402,7 @@ test('check requires sha512 integrity unless the entry is bundled; resolved may 
   assert.match(sha1.stderr, /node_modules\/lodash.*sha1/);
 
   await write(
-    { version: '1.0.0', integrity: integrityOf('lodash', '1.0.0') },
+    { version: '1.0.0', integrity: integrityOf('lodash', '1.0.0'), bundleDependencies: ['inner'] },
     { 'node_modules/lodash/node_modules/inner': { version: '1.0.0', inBundle: true } },
   );
   const ok = await deps(dir, 'check');
@@ -544,6 +544,8 @@ test('f5: inBundle is accepted only for nested entries without resolved that the
     { 'node_modules/parent': parent(), 'node_modules/parent/node_modules/b': { ...bundled, resolved: tarball('b', '1.0.0') } },
     { 'node_modules/parent': parent(['other']), 'node_modules/parent/node_modules/b': bundled },
     { 'node_modules/parent/node_modules/b': bundled },
+    // npm ignores inBundle and reads the parent's bundleDependencies: without it, npm downloads the entry.
+    { 'node_modules/parent': parent(), 'node_modules/parent/node_modules/b': bundled },
   ];
   for (const entries of rejected) {
     await write(entries);
@@ -553,7 +555,6 @@ test('f5: inBundle is accepted only for nested entries without resolved that the
   }
 
   const accepted: Array<Record<string, unknown>> = [
-    { 'node_modules/parent': parent(), 'node_modules/parent/node_modules/b': bundled },
     {
       'node_modules/parent': parent(['b']),
       'node_modules/parent/node_modules/b': bundled,
@@ -564,6 +565,28 @@ test('f5: inBundle is accepted only for nested entries without resolved that the
     await write(entries);
     const r = await deps(dir, 'check');
     assert.equal(r.status, 0, `${JSON.stringify(entries)}: ${r.stderr}`);
+  }
+});
+
+test('f5: a bundled duplicate does not hide the forged digest of an installed entry', async () => {
+  const dir = await project();
+  const s = await fakeServices();
+  try {
+    const forged = { ...lockEntry('b', '1.0.0'), integrity: integrityOf('forged', '1.0.0') };
+    await writeLock(
+      dir,
+      {},
+      {
+        'node_modules/b': forged,
+        'node_modules/parent': { ...lockEntry('parent', '1.0.0'), bundleDependencies: ['b'] },
+        'node_modules/parent/node_modules/b': { version: '1.0.0', inBundle: true, integrity: forged.integrity },
+      },
+    );
+    const r = await deps(dir, 'audit', { env: s.env });
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stderr, /b@1\.0\.0: integrity .* does not match registry/);
+  } finally {
+    await s.close();
   }
 });
 
@@ -603,7 +626,7 @@ test('f9: a package absent from the registry is a finding; bundled entries skip 
   const dir = await project();
   await allow(dir, 'left-pad');
   const entries = {
-    'node_modules/left-pad': lockEntry('left-pad', '1.3.0'),
+    'node_modules/left-pad': { ...lockEntry('left-pad', '1.3.0'), bundleDependencies: ['inner'] },
     'node_modules/left-pad/node_modules/inner': { version: '1.0.0', inBundle: true },
   };
   await writeLock(dir, { 'left-pad': '^1.3.0' }, entries);
