@@ -7,7 +7,7 @@
 //   4  npm: a changed package with an in-use version keeps provenance within its major line and adds no
 //      install script, unless rule 3 exempts it. Both come from the registry, never from the lockfile.
 import type { Exception, Locked } from './common.ts';
-import { DAY_MS } from './common.ts';
+import { DAY_MS, serviceDate } from './common.ts';
 import { fixes } from './osv.ts';
 
 export type Pkg = Pick<Locked, 'ecosystem' | 'name' | 'version'>;
@@ -74,7 +74,7 @@ export function changed(p: Pkg, f: Facts, exempt: boolean, bundled = false): { f
   const t = f.time(p);
   if (t === undefined) findings.push({ rule: 3, text: `${label(p)}: no publish time in registry` });
   else {
-    const age = (f.now - Date.parse(t)) / DAY_MS;
+    const age = (f.now - serviceDate(t, `${label(p)} publish time`)) / DAY_MS;
     if (age < f.minAge && !exempt && !f.excepted('young', p)) {
       findings.push({ rule: 3, text: `${label(p)}: published ${Math.floor(age)} days ago; minReleaseAgeDays is ${f.minAge}` });
     }

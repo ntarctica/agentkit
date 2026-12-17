@@ -54,6 +54,24 @@ export interface CheckResult {
 export class NetworkError extends Error {}
 // HTTP 404: the registry does not know the name. A finding for that package, not an outage.
 export class NotFound extends NetworkError {}
+// A service answered, but not with an answer: a missing or unparseable field. Treated as an outage (exit 2),
+// never as a pass.
+export class Malformed extends NetworkError {}
+
+// The one date parser for service answers: an ISO 8601 date-time, else Malformed.
+export function serviceDate(v: unknown, what: string): number {
+  const t = typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v) ? Date.parse(v) : Number.NaN;
+  if (Number.isNaN(t)) throw new Malformed(`${what}: date ${JSON.stringify(v)} does not parse`);
+  return t;
+}
+
+// A download count from a service answer: a finite non-negative number, else Malformed.
+export function serviceCount(v: unknown, what: string): number {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) throw new Malformed(`${what}: count ${JSON.stringify(v)} is not a number`);
+  return v;
+}
+
+export const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 export function readJson<T>(path: string, root = process.cwd()): T | null {
   if (!existsSync(path)) return null;

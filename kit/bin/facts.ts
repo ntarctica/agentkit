@@ -2,7 +2,7 @@
 // Audit state, and the registry facts rules.ts reads: publish times, provenance and install scripts per
 // version, exceptions, versions in use. Also the suggested older version for a package that fails.
 import type { DepsConfig, Exception, Locked } from './common.ts';
-import { key } from './common.ts';
+import { key, serviceDate } from './common.ts';
 import type { CratesApi, IndexEntry } from './crates.ts';
 import type { NpmRegistry } from './npmreg.ts';
 import { queryVulns } from './osv.ts';
@@ -67,11 +67,19 @@ export class FactStore {
     for (const p of pkgs) {
       if (this.times.has(key(p))) continue;
       if (p.ecosystem === 'cargo') {
-        const cached = s.crates.cachedTime(p.name, p.version);
-        this.times.set(key(p), cached ?? (await s.crates.doc(p.name))?.versions.get(p.version));
+        const doc = s.crates.cachedTime(p.name, p.version) === undefined ? await s.crates.doc(p.name) : undefined;
+        if (doc !== undefined && !doc?.versions.has(p.version)) {
+          this.times.set(key(p), undefined); // not in the registry: rule 1 and rule 3 report it
+          continue;
+        }
+        const t = s.crates.cachedTime(p.name, p.version) ?? doc?.versions.get(p.version);
+        serviceDate(t, `crates.io ${p.name}@${p.version} publish time`);
+        this.times.set(key(p), t);
         continue;
       }
       const info = await s.npm.version(p.name, p.version);
+      // A version the registry knows has a publish time that parses; anything else is a malformed answer.
+      if (info) serviceDate(info.time, `npm registry ${p.name}@${p.version} publish time`);
       this.times.set(key(p), info?.time);
       if (info) {
         this.attested.set(key(p), info.attested);

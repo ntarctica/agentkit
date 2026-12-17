@@ -1,7 +1,7 @@
 // Managed by agentkit. Do not edit.
 // npm registry: package documents (publish times, integrity, provenance, install scripts, bundles, creation
 // date) and weekly downloads. Times, integrity and creation dates are immutable and cached outside CI.
-import { fetchJson, NotFound, pool, readCache, writeCache } from './common.ts';
+import { fetchJson, isRecord, Malformed, NotFound, pool, readCache, serviceCount, writeCache } from './common.ts';
 import { sha512 } from './npmlock.ts';
 
 const REGISTRY = 'https://registry.npmjs.org';
@@ -142,6 +142,13 @@ export class NpmRegistry {
       if (e instanceof NotFound) return null;
       throw e;
     }
+    // Dates are checked where they are used (serviceDate); the shape is checked here.
+    if (!isRecord(raw) || !isRecord(raw.versions) || (raw.time !== undefined && !isRecord(raw.time))) {
+      throw new Malformed(`npm registry ${name}: malformed package document`);
+    }
+    for (const [v, meta] of Object.entries(raw.versions)) {
+      if (!isRecord(meta)) throw new Malformed(`npm registry ${name}@${v}: malformed version document`);
+    }
     const versions = new Map<string, NpmVersion>();
     for (const [v, meta] of Object.entries(raw.versions ?? {})) versions.set(v, toVersion(meta, raw.time?.[v]));
     // Cached values are immutable per version: a fetch fills gaps and never replaces an entry.
@@ -179,8 +186,8 @@ export class NpmRegistry {
 export async function weeklyDownloads(name: string): Promise<number | null> {
   const base = (process.env.AGENTKIT_NPM_DOWNLOADS ?? DOWNLOADS).replace(/\/$/, '');
   try {
-    const res = (await fetchJson(`${base}/point/last-week/${name}`)) as { downloads?: number };
-    return typeof res.downloads === 'number' ? res.downloads : 0;
+    const res = await fetchJson(`${base}/point/last-week/${name}`);
+    return serviceCount(isRecord(res) ? res.downloads : undefined, `npm downloads ${name}`);
   } catch (e) {
     if (e instanceof NotFound) return null;
     throw e;

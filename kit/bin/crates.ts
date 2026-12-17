@@ -2,7 +2,7 @@
 // crates.io: API documents (publish times, creation date, recent downloads) and sparse index entries
 // (yank status, checksum, dependency requirements). Publish times are cached outside CI.
 import type { Locked } from './common.ts';
-import { fetchJson, fetchText, NotFound, pool, readCache, sleep, writeCache } from './common.ts';
+import { fetchJson, fetchText, isRecord, Malformed, NotFound, pool, readCache, sleep, writeCache } from './common.ts';
 
 export interface CrateDoc {
   created?: string;
@@ -66,13 +66,18 @@ export class CratesApi {
       if (e instanceof NotFound) return null;
       throw e;
     }
+    if (!isRecord(raw) || !isRecord(raw.crate) || !Array.isArray(raw.versions))
+      throw new Malformed(`crates.io ${name}: malformed crate document`);
     const versions = new Map<string, string>();
-    for (const v of raw.versions ?? []) {
-      versions.set(v.num, v.created_at);
-      this.times[`${name}@${v.num}`] = v.created_at;
+    for (const v of raw.versions as unknown[]) {
+      if (!isRecord(v) || typeof v.num !== 'string') throw new Malformed(`crates.io ${name}: malformed version entry`);
+      // Dates are checked where they are used (serviceDate).
+      versions.set(v.num, v.created_at as string);
+      if (typeof v.created_at === 'string') this.times[`${name}@${v.num}`] ??= v.created_at;
     }
     this.dirty = true;
-    return { created: raw.crate?.created_at, downloads: raw.crate?.recent_downloads, versions };
+    const crate = raw.crate as { created_at?: unknown; recent_downloads?: unknown };
+    return { created: crate.created_at as string | undefined, downloads: crate.recent_downloads as number | undefined, versions };
   }
 
   cachedTime = (name: string, version: string): string | undefined => this.times[`${name}@${version}`];

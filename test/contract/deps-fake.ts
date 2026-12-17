@@ -91,7 +91,7 @@ export async function writeNpm(dir: string, direct: Record<string, string>, entr
 }
 
 export interface NpmVersion {
-  time?: string;
+  time?: string | null; // null: no time entry for this version
   attested?: boolean;
   installScript?: boolean;
   bundles?: string[] | true;
@@ -144,6 +144,10 @@ export interface FakeConfig {
   downloads?: Record<string, number>; // npm last-week downloads; default 1,000,000
   crates?: Record<string, { created?: string; downloads?: number; versions: Record<string, CrateVersion> }>;
   absent?: string[];
+  // OSV: "<ecosystem>:<name>@<version>" -> ids on a second page, reached through next_page_token.
+  osvPage2?: Record<string, string[]>;
+  // Answers that are not answers.
+  broken?: { osv?: 'count' | 'missing' | 'entry' | 'endless'; vuln?: boolean; downloads?: unknown };
 }
 
 export async function fakeServices(cfg: FakeConfig = {}) {
@@ -163,19 +167,29 @@ export async function fakeServices(cfg: FakeConfig = {}) {
       };
       if (req.method === 'POST' && url === '/osv/v1/querybatch') {
         counts.osv++;
-        const { queries } = JSON.parse(body) as { queries: Array<{ package: { name: string; ecosystem: string }; version: string }> };
-        const results = queries.map((q) => {
-          const ids = cfg.vulns?.[`${q.package.ecosystem}:${q.package.name}@${q.version}`];
-          return ids ? { vulns: ids.map((id) => ({ id, modified: '2026-01-01T00:00:00Z' })) } : {};
+        const { queries } = JSON.parse(body) as {
+          queries: Array<{ package: { name: string; ecosystem: string }; version: string; page_token?: string }>;
+        };
+        const vulns = (ids: string[]) => ids.map((id) => ({ id, modified: '2026-01-01T00:00:00Z' }));
+        const results: unknown[] = queries.map((q) => {
+          const k = `${q.package.ecosystem}:${q.package.name}@${q.version}`;
+          if (cfg.broken?.osv === 'endless') return { next_page_token: 'again' };
+          if (q.page_token === 'p2') return { vulns: vulns(cfg.osvPage2?.[k] ?? []) };
+          const ids = cfg.vulns?.[k];
+          return { ...(ids ? { vulns: vulns(ids) } : {}), ...(cfg.osvPage2?.[k] ? { next_page_token: 'p2' } : {}) };
         });
+        if (cfg.broken?.osv === 'missing') return res.end('{}');
+        if (cfg.broken?.osv === 'count') results.push({});
+        if (cfg.broken?.osv === 'entry') results[0] = { vulns: 'none' };
         res.end(JSON.stringify({ results }));
         return;
       }
       const vuln = /^\/osv\/v1\/vulns\/(.+)$/.exec(url);
       if (req.method === 'GET' && vuln) {
         counts.osvVuln++;
-        const affected = cfg.advisories?.[vuln[1]];
-        if (!affected) return notFound();
+        // Every id OSV returns has a document; one not configured here affects nothing this suite checks.
+        const affected = cfg.advisories?.[vuln[1]] ?? [];
+        if (cfg.broken?.vuln) return res.end(JSON.stringify({ id: vuln[1], affected: [{ package: 'foo', ranges: 'x' }] }));
         res.end(
           JSON.stringify({
             id: vuln[1],
@@ -191,7 +205,8 @@ export async function fakeServices(cfg: FakeConfig = {}) {
       if (req.method === 'GET' && dl) {
         counts.downloads++;
         if (cfg.absent?.includes(dl[1])) return notFound();
-        res.end(JSON.stringify({ package: dl[1], downloads: cfg.downloads?.[dl[1]] ?? 1_000_000 }));
+        const downloads = cfg.broken && 'downloads' in cfg.broken ? cfg.broken.downloads : (cfg.downloads?.[dl[1]] ?? 1_000_000);
+        res.end(JSON.stringify({ package: dl[1], downloads }));
         return;
       }
       if (req.method === 'GET' && url.startsWith('/npm/')) {
@@ -203,7 +218,7 @@ export async function fakeServices(cfg: FakeConfig = {}) {
         const time: Record<string, string> = { created: spec.created ?? OLD, modified: OLD };
         const versions: Record<string, unknown> = {};
         for (const [v, m] of Object.entries(spec.versions)) {
-          time[v] = m.time ?? OLD;
+          if (m.time !== null) time[v] = m.time ?? OLD;
           versions[v] = {
             name,
             version: v,
