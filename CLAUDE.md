@@ -7,4 +7,4 @@
 - The Stop hook runs the dependency check and `verbs/check`, and blocks completion on failure. Fix the failure. Do not retry unchanged.
 - Use subagents for broad searches. Keep the main context small.
 - `execute` delegates slices to the `implementer` subagent (`.claude/agents/`), which runs on the session's model. Run parallel slices with `isolation: worktree`.
-- A PreToolUse hook denies installs and `npx` runs of packages not in `.agentkit/deps.json`. Ask the user to approve. Do not work around it.
+- A PreToolUse hook denies installs that change the lockfile without `--package-lock-only --ignore-scripts`, and `npx` runs of packages that are neither installed nor locked. Follow the sequence it gives. Do not work around it.

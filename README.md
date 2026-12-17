@@ -38,12 +38,12 @@ Agents, hooks, CI and evals call `verbs/{fmt,check,test,contract,audit,build,run
 
 | Tier | Trigger | Runs |
 |---|---|---|
-| Before tool | Claude PreToolUse hooks | dependency guard: denies installs, `npx` runs and `package.json`/`Cargo.toml` edits outside `.agentkit/deps.json` |
+| Before tool | Claude PreToolUse hooks | dependency guard: denies lockfile-changing installs without `--package-lock-only --ignore-scripts`, global installs, `npx` runs of packages neither installed nor locked, and manifest edits that add a non-registry source |
 | Edit | Claude PostToolUse hook | `verbs/fmt` |
 | Done | Claude Stop hook | `deps.ts check`, `verbs/check`; blocks completion on failure, gives up after 3 |
 | Commit | `.githooks/pre-commit` | `deps.ts check`, `verbs/fmt --check`, `verbs/check` |
 | Push | `.githooks/pre-push` | `verbs/contract`, `verbs/audit` |
-| Merge | CI | `checks` job (`agentkit verify`, `deps.ts check`, `code shape`, `cargo metadata --locked`, `verbs/check`, Vale) and the required `gate` summary, when a PR opens, reopens or gets new commits (`agentkit.yml`). `pr-policy` on every PR event and review (`agentkit-policy.yml`). The full suite (`checks`, `verbs/contract` shards, `verbs/audit`) only on manual dispatch (`agentkit-full.yml`). |
+| Merge | CI | `checks` job (`agentkit verify`, `deps.ts check`, `code shape`, `cargo metadata --locked`, `verbs/check`, Vale) and the required `gate` job (fails unless `checks` succeeded, then `deps.ts audit --changed` against `main`), when a PR opens, reopens or gets new commits (`agentkit.yml`). `pr-policy` on every PR event and review (`agentkit-policy.yml`). The full suite (`checks`, `verbs/contract` shards, `verbs/audit`) only on manual dispatch (`agentkit-full.yml`). |
 
 Git hooks and CI apply to every agent. Claude hooks are an accelerator.
 
@@ -78,7 +78,15 @@ Limit: the agent can still reach your own `gh` login on the same machine. Deny r
 
 ## Dependencies
 
-`.agentkit/deps.json` (project-owned) lists approved npm packages and crates. `node .agentkit/bin/deps.ts check` rejects unlisted, non-registry and out-of-lockfile dependencies offline. It also requires every lockfile entry to come from registry.npmjs.org or crates.io under its real name, with a sha512 integrity or a checksum. Limits: `npm-shrinkwrap.json` and npm 6 lockfiles (lockfileVersion 1) are rejected, as are old prereleases whose tarball name differs from `<name>-<version>.tgz`. `verbs/audit` adds OSV advisories, a minimum release age, yanked crates, and a comparison of lockfile integrity and checksums with the registry. `node .agentkit/bin/deps.ts init` seeds the allowlist from current manifests.
+No person approves dependencies. `node .agentkit/bin/deps.ts check` rejects non-registry and out-of-lockfile dependencies offline. It also requires every lockfile entry to come from registry.npmjs.org or crates.io under its real name, with a sha512 integrity or a checksum. Limits: `npm-shrinkwrap.json` and npm 6 lockfiles (lockfileVersion 1) are rejected, as are old prereleases whose tarball name differs from `<name>-<version>.tgz`. `verbs/audit` compares the lockfile with the base (the merge base with `origin/main`, or `AGENTKIT_BASE`) and checks:
+
+1. Registry source, real name, and integrity or checksum against the registry. A changed lock entry must say exactly what the registry says about that version: npm acts on the lockfile without rereading the registry, so `bin`, the install-script flag (derived from `hasInstallScript`, `gypfile` and install scripts), dependency edges, `peerDependenciesMeta`, `engines`, `os`, `cpu`, `libc` and `bundleDependencies` must equal the registry document after npm's own normalisation, fields npm does not write are errors, and an edge to a URL, git, `file:` or tarball spec fails. Changed means: no identical entry for that name and version in the base lockfile. For crates, a changed `Cargo.lock` entry may list only dependencies its index entry declares.
+2. Advisories (OSV). `MAL-` advisories always fail. A changed version fails on an advisory that no version in use has. Advisories on unchanged packages and yanked unchanged crates are warnings. A changed yanked crate fails.
+3. A changed version is at least `minReleaseAgeDays` old (default 7), unless an OSV advisory for the version in use lists it as the fixed version. Packages already in use that such a release pins exactly are exempt too.
+4. npm: an upgrade keeps provenance within its major line and adds no install script, unless rule 3 exempts it.
+5. A new direct dependency was first published at least 90 days ago and has at least 10,000 weekly downloads (crates: recent downloads).
+
+A failure names the rule and the newest older stable version that passes rules 2 to 4, from at most 10 candidates. To take a security fix newer than the release-age setting (which `.npmrc` `min-release-age` also enforces in npm), add `--min-release-age=0` to the lock-only step: `npm install <pkg>@<fix> --package-lock-only --ignore-scripts --min-release-age=0`, then `verbs/audit`. The audit decides; rule 3 exempts a release that an advisory for the version in use names as its fix. The audit prints this hint when an advisory on an unchanged package is fixed by a release younger than the setting. Exceptions in `.agentkit/deps.json` (kinds `vuln`, `young`, `yanked`, `trust`, `new`, each with a reason and an expiry) are for a person to add; no rule needs one to make progress. On a pull request, the required `gate` job runs `deps.ts audit --changed` on its own runner: it audits when a manifest, lockfile, `.npmrc`, `.cargo` config or `deps.json` differs from the merge base with `main`. Only pinned actions and the managed `deps.ts` run there, started from outside the checkout with an empty environment (`PATH`, `HOME`, `CI`, `AGENTKIT_BASE`). The base is always `main`, so retargeting a PR cannot change the verdict. `deps.ts init` writes `deps.json` defaults and, for npm projects, a `.npmrc` with `min-release-age=7`. Speed: under CI, unchanged packages get OSV only; locally, integrity is compared for every package from a cache.
 
 ## Code shape
 

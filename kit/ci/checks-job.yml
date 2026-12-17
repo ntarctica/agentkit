@@ -20,7 +20,7 @@
           fi
       - name: dependency policy
         run: |
-          if [ -f package.json ] || [ -f Cargo.toml ]; then
+          if [ -f .agentkit/bin/deps.ts ]; then
             mise x node@lts -- node .agentkit/bin/deps.ts check
           fi
       - name: code shape

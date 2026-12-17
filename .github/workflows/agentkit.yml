@@ -38,11 +38,11 @@ jobs:
           if [ -f bin/agentkit.js ] && grep -q '"name": "agentkit"' package.json 2>/dev/null; then
             node bin/agentkit.js verify
           else
-            mise x node@lts -- npx -y github:ntarctica/agentkit#bb83d1e439a78c14ef168b4e840512e56aa18a56 verify
+            mise x node@lts -- npx -y github:ntarctica/agentkit#8191a0afc36d8f674ec86f7160b545a3a9bbf192 verify
           fi
       - name: dependency policy
         run: |
-          if [ -f package.json ] || [ -f Cargo.toml ]; then
+          if [ -f .agentkit/bin/deps.ts ]; then
             mise x node@lts -- node .agentkit/bin/deps.ts check
           fi
       - name: code shape
@@ -77,6 +77,10 @@ jobs:
   gate:
     # The required check. `always()`: without it a failed `checks` skips this job, and a skipped required check
     # counts as passing.
+    # Then the dependency audit, on this job's fresh runner: only pinned actions and the managed deps.ts run here
+    # (`checks` has verified managed files), with an empty environment, from outside the checkout, comparing
+    # the PR's head commit with its merge base on main. The PR's base branch is not used, so retargeting a PR
+    # cannot change the verdict.
     if: always()
     needs: checks
     runs-on: ubuntu-latest
@@ -87,3 +91,19 @@ jobs:
             echo "::error::checks: ${{ needs.checks.result }}"
             exit 1
           fi
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          path: pr
+          # The head commit, not the merge with the PR's base branch, which a retarget would change.
+          ref: ${{ github.event.pull_request.head.sha }}
+          # All branches: the base is the merge base with main.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+      - name: dependency audit
+        run: |
+          base=$(git -C pr merge-base origin/main HEAD)
+          cd "$RUNNER_TEMP"
+          env -i PATH="$PATH" HOME="$HOME" CI=true AGENTKIT_BASE="$base" node "$GITHUB_WORKSPACE/pr/.agentkit/bin/deps.ts" audit --changed

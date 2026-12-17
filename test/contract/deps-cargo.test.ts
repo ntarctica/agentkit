@@ -49,7 +49,7 @@ async function put(dir: string, rel: string, content: string): Promise<void> {
 }
 
 interface DepsJson {
-  npm: { allow: string[] };
+  npm?: { allow: string[] };
   cargo?: { allow: string[] };
   minReleaseAgeDays: number;
   exceptions: Array<Record<string, string>>;
@@ -117,7 +117,6 @@ anyhow = { version = "1", features = [
 ] }
 `;
 
-const WORKSPACE_CRATES = ['anyhow', 'cc', 'libc', 'pretty_assertions', 'serde', 'serde_json', 'tokio'];
 const WORKSPACE_LOCK = cargoLock(['a', 'b'], {
   anyhow: '1.0.90',
   cc: '1.1.30',
@@ -196,7 +195,7 @@ async function fakeServices(
           created_at: cfg.created?.[`${name}@${num}`] ?? '2020-01-01T00:00:00.000000Z',
           yanked: false,
         }));
-        res.end(JSON.stringify({ crate: { name }, versions }));
+        res.end(JSON.stringify({ crate: { name, created_at: '2020-01-01T00:00:00.000000Z', recent_downloads: 1_000_000 }, versions }));
         return;
       }
       const idx = /^\/index\/(.+)$/.exec(url);
@@ -255,39 +254,12 @@ const edit = (dir: string, rel: string, old_string: string, new_string: string) 
 
 // ---- init ----
 
-test('init seeds cargo.allow from every workspace member, by real crate name', async () => {
+test('init writes default deps.json for a Cargo workspace', async () => {
   const dir = await tmpProject();
   await writeWorkspace(dir);
   await init(dir);
-  assert.deepEqual(await readDeps(dir), {
-    npm: { allow: [] },
-    cargo: { allow: WORKSPACE_CRATES },
-    minReleaseAgeDays: 7,
-    exceptions: [],
-  });
+  assert.deepEqual(await readDeps(dir), { minReleaseAgeDays: 7, exceptions: [] });
   assert.match(await read(dir, 'mise.toml'), /^node = "26"$/m);
-});
-
-test('deps init adds a missing cargo section to an existing config', async () => {
-  const dir = await tmpProject();
-  await init(dir);
-  assert.equal((await readDeps(dir)).cargo, undefined);
-  await writeWorkspace(dir);
-
-  const check = await deps(dir, 'check');
-  assert.equal(check.status, 1);
-  assert.match(check.stderr, /node \.agentkit\/bin\/deps\.ts init/);
-
-  const r = await deps(dir, 'init');
-  assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /cargo/);
-  const cfg = await readDeps(dir);
-  assert.deepEqual(cfg.cargo, { allow: WORKSPACE_CRATES });
-  assert.deepEqual(cfg.npm, { allow: [] });
-
-  const again = await deps(dir, 'init');
-  assert.equal(again.status, 1);
-  assert.match(again.stderr, /exists/);
 });
 
 // ---- check ----
@@ -301,19 +273,14 @@ test('check passes a clean workspace', async () => {
   assert.match(r.stdout, /deps: ok/);
 });
 
-test('check fails naming an unlisted crate in a workspace member', async () => {
+test('check fails naming a git crate in a workspace member', async () => {
   const dir = await tmpProject();
   await writeWorkspace(dir);
   await init(dir);
-  await setCargoAllow(
-    dir,
-    WORKSPACE_CRATES.filter((c) => c !== 'anyhow' && c !== 'serde_json'),
-  );
+  await put(dir, 'crates/b/Cargo.toml', `${MEMBER_B}rand = { git = "https://github.com/someone/rand" }\n`);
   const r = await deps(dir, 'check');
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /anyhow/);
-  assert.match(r.stderr, /serde_json/);
-  assert.doesNotMatch(r.stderr, /deps: json\b/, 'renamed dependency is reported by its crate name');
+  assert.match(r.stderr, /rand \(crates\/b\/Cargo\.toml dependencies\): git source/);
 });
 
 test('check rejects git, alternate registry and outside paths, and allows inside paths', async () => {
@@ -346,31 +313,34 @@ test('check fails when Cargo.lock is missing or does not name a dependency', asy
 
 test('check covers npm and cargo together in a mixed project', async () => {
   const dir = await tmpProject();
-  await put(dir, 'package.json', '{ "name": "p", "version": "1.0.0", "dependencies": { "left-pad": "^1.3.0" } }\n');
-  await put(
-    dir,
-    'package-lock.json',
+  const lock = (spec: string) =>
     JSON.stringify({
       name: 'p',
       version: '1.0.0',
       lockfileVersion: 3,
       packages: {
-        '': { name: 'p', version: '1.0.0', dependencies: { 'left-pad': '^1.3.0' } },
+        '': { name: 'p', version: '1.0.0', dependencies: { 'left-pad': spec } },
         'node_modules/left-pad': {
           version: '1.3.0',
           resolved: 'https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz',
           integrity: `sha512-${'A'.repeat(86)}==`,
         },
       },
-    }),
-  );
+    });
+  await put(dir, 'package.json', '{ "name": "p", "version": "1.0.0", "dependencies": { "left-pad": "^1.3.0" } }\n');
+  await put(dir, 'package-lock.json', lock('^1.3.0'));
   await put(dir, 'Cargo.toml', '[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\nserde = "1"\n');
   await put(dir, 'Cargo.lock', cargoLock(['app'], { serde: '1.0.210' }));
   await init(dir);
   assert.equal((await deps(dir, 'check')).status, 0);
 
-  const cfg = await readDeps(dir);
-  await writeDeps(dir, { ...cfg, npm: { allow: [] }, cargo: { allow: [] } });
+  await put(dir, 'package.json', '{ "name": "p", "version": "1.0.0", "dependencies": { "left-pad": "github:x/left-pad" } }\n');
+  await put(dir, 'package-lock.json', lock('github:x/left-pad'));
+  await put(
+    dir,
+    'Cargo.toml',
+    '[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\nserde = { git = "https://github.com/serde-rs/serde" }\n',
+  );
   const r = await deps(dir, 'check');
   assert.equal(r.status, 1);
   assert.match(r.stderr, /left-pad/);
@@ -402,7 +372,8 @@ test('audit passes a clean Cargo.lock, caches publish times, refetches yank stat
     assert.equal(svc.counts.index, 4);
     const second = await deps(dir, 'audit', { env: svc.env });
     assert.equal(second.status, 0, second.stderr);
-    assert.equal(svc.counts.api, 4, 'publish times come from the cache');
+    // No base: the three direct crates are new, and rule 5 reads their downloads every run.
+    assert.equal(svc.counts.api, 7, 'publish times come from the cache');
     assert.equal(svc.counts.index, 8, 'yank status is fetched every run');
   } finally {
     await svc.close();
@@ -517,30 +488,6 @@ test('f9: a crate absent from crates.io is a finding, not an unreachable service
 
 // ---- guard: shell ----
 
-test('guard: cargo add and cargo install follow cargo.allow', async () => {
-  const dir = await rustProject('', {});
-  for (const cmd of [
-    'cargo add serde',
-    'cargo add -F derive serde',
-    'cargo +nightly add serde@1',
-    'cargo add --dev serde',
-    'cargo install ripgrep',
-  ]) {
-    assert.equal(await bash(dir, cmd), 'deny', cmd);
-  }
-  await setCargoAllow(dir, ['serde', 'ripgrep']);
-  for (const cmd of [
-    'cargo add serde',
-    'cargo add -F derive serde',
-    'cargo add --features derive,std -p app serde',
-    'cargo +nightly add serde@1',
-    'cargo install ripgrep --version 14.1.0',
-  ]) {
-    assert.equal(await bash(dir, cmd), 'allow', cmd);
-  }
-  assert.equal(await bash(dir, 'cargo add --rename json serde_json'), 'deny', 'renamed crate checked by real name');
-});
-
 test('guard: cargo git, path and registry sources are always denied; other cargo commands pass', async () => {
   const dir = await rustProject('', {});
   await setCargoAllow(dir, ['serde', 'ripgrep']);
@@ -561,15 +508,12 @@ test('guard: cargo git, path and registry sources are always denied; other cargo
 
 // ---- guard: manifest edits ----
 
-test('guard: edits to Cargo.toml that add an unlisted crate are denied', async () => {
+test('guard: edits to Cargo.toml that add a git crate are denied', async () => {
   const dir = await rustProject('serde = "1"\n', { serde: '1.0.210' });
-  assert.equal(await edit(dir, 'Cargo.toml', 'serde = "1"\n', 'serde = "1"\nrand = "0.8"\n'), 'deny');
-  assert.equal(await edit(dir, 'Cargo.toml', 'serde = "1"\n', 'serde = "1.0.210"\n'), 'allow');
+  assert.equal(await edit(dir, 'Cargo.toml', 'serde = "1"\n', 'serde = "1"\nrand = "0.8"\n'), 'allow');
+  assert.equal(await edit(dir, 'Cargo.toml', 'serde = "1"\n', 'serde = "1"\nrand = { git = "https://github.com/someone/rand" }\n'), 'deny');
   assert.equal(await edit(dir, 'Cargo.toml', 'serde = "1"\n', 'serde = { git = "https://github.com/serde-rs/serde" }\n'), 'deny');
   assert.equal(await edit(dir, 'Cargo.toml', '[dependencies]\n', '[dependencies\n'), 'allow', 'unparseable result is left to check');
-
-  await setCargoAllow(dir, ['serde', 'rand']);
-  assert.equal(await edit(dir, 'Cargo.toml', 'serde = "1"\n', 'serde = "1"\nrand = "0.8"\n'), 'allow');
 });
 
 test('guard: Write and MultiEdit to manifests, including workspace members', async () => {
@@ -578,8 +522,9 @@ test('guard: Write and MultiEdit to manifests, including workspace members', asy
   await init(dir);
 
   const write = (rel: string, content: string) => decide(dir, { tool_name: 'Write', tool_input: { file_path: join(dir, rel), content } });
-  assert.equal(await write('crates/c/Cargo.toml', '[package]\nname = "c"\nversion = "0.1.0"\n\n[dependencies]\nrand = "0.8"\n'), 'deny');
-  assert.equal(await write('crates/c/Cargo.toml', '[package]\nname = "c"\nversion = "0.1.0"\n\n[dependencies]\nserde = "1"\n'), 'allow');
+  const head = '[package]\nname = "c"\nversion = "0.1.0"\n\n[dependencies]\n';
+  assert.equal(await write('crates/c/Cargo.toml', `${head}rand = { git = "https://github.com/someone/rand" }\n`), 'deny');
+  assert.equal(await write('crates/c/Cargo.toml', `${head}rand = "0.8"\n`), 'allow');
 
   const multi = await decide(dir, {
     tool_name: 'MultiEdit',
@@ -587,22 +532,25 @@ test('guard: Write and MultiEdit to manifests, including workspace members', asy
       file_path: join(dir, 'crates/b/Cargo.toml'),
       edits: [
         { old_string: 'version = "0.1.0"', new_string: 'version = "0.2.0"' },
-        { old_string: '[dependencies]\n', new_string: '[dependencies]\nrand = "0.8"\n' },
+        { old_string: '[dependencies]\n', new_string: '[dependencies]\nrand = { path = "../../../rand" }\n' },
       ],
     },
   });
   assert.equal(multi, 'deny');
 });
 
-test('guard: edits to package.json that add an unlisted package are denied', async () => {
+test('guard: edits to package.json that add a non-registry package are denied', async () => {
   const dir = await tmpProject();
   await put(dir, 'package.json', '{\n  "name": "p",\n  "dependencies": {\n    "zod": "^4.0.0"\n  }\n}\n');
   await init(dir);
-  assert.equal(await edit(dir, 'package.json', '"zod": "^4.0.0"', '"zod": "^4.0.0",\n    "left-pad": "^1.3.0"'), 'deny');
-  assert.equal(await edit(dir, 'package.json', '"zod": "^4.0.0"', '"zod": "^4.1.0"'), 'allow');
+  assert.equal(await edit(dir, 'package.json', '"zod": "^4.0.0"', '"zod": "^4.0.0",\n    "left-pad": "github:x/left-pad"'), 'deny');
+  assert.equal(await edit(dir, 'package.json', '"zod": "^4.0.0"', '"zod": "^4.0.0",\n    "left-pad": "^1.3.0"'), 'allow');
   const write = await decide(dir, {
     tool_name: 'Write',
-    tool_input: { file_path: join(dir, 'package.json'), content: '{ "name": "p", "devDependencies": { "is-odd": "1" } }\n' },
+    tool_input: {
+      file_path: join(dir, 'package.json'),
+      content: '{ "name": "p", "devDependencies": { "is-odd": "https://x.example/is-odd.tgz" } }\n',
+    },
   });
   assert.equal(write, 'deny');
 });
@@ -632,7 +580,11 @@ test('pre-edit hook is wired for Edit, Write and MultiEdit and relays the decisi
   const input = JSON.stringify({
     hook_event_name: 'PreToolUse',
     tool_name: 'Edit',
-    tool_input: { file_path: join(dir, 'Cargo.toml'), old_string: 'serde = "1"\n', new_string: 'serde = "1"\nrand = "0.8"\n' },
+    tool_input: {
+      file_path: join(dir, 'Cargo.toml'),
+      old_string: 'serde = "1"\n',
+      new_string: 'serde = "1"\nrand = { git = "https://github.com/someone/rand" }\n',
+    },
   });
   const r = await hook(dir, '.agentkit/hooks/pre-edit.sh', input);
   assert.equal(r.status, 0, r.stderr);
@@ -646,14 +598,17 @@ async function setVerb(dir: string, verb: string, body: string): Promise<void> {
   await chmod(join(dir, 'verbs', verb), 0o755);
 }
 
-test('pre-commit and the stop gate enforce cargo.allow in a Rust-only project', async () => {
+test('pre-commit and the stop gate reject a git crate in a Rust-only project', async () => {
   const dir = await rustProject('serde = "1"\n', { serde: '1.0.210' });
   await setVerb(dir, 'fmt', 'exit 0');
   await setVerb(dir, 'check', 'exit 0');
   assert.equal((await hook(dir, '.githooks/pre-commit')).status, 0);
 
-  await put(dir, 'Cargo.toml', '[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\nserde = "1"\nrand = "0.8"\n');
-  await put(dir, 'Cargo.lock', cargoLock(['app'], { serde: '1.0.210', rand: '0.8.5' }));
+  await put(
+    dir,
+    'Cargo.toml',
+    '[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\nserde = "1"\nrand = { git = "https://github.com/someone/rand" }\n',
+  );
   const commit = await hook(dir, '.githooks/pre-commit');
   assert.equal(commit.status, 1);
   assert.match(commit.stderr, /rand/);
@@ -676,12 +631,12 @@ test('verbs/audit runs the audit in a Rust-only project', async () => {
   assert.equal(down.status, 2);
 });
 
-test('CI runs cargo metadata --locked and AGENTS.md documents cargo.allow', async () => {
+test('CI runs cargo metadata --locked and AGENTS.md documents Cargo sources', async () => {
   const dir = await rustProject('', {});
   const ci = await read(dir, '.github/workflows/agentkit.yml');
   assert.match(ci, /cargo metadata --locked/);
   assert.match(ci, /Cargo\.toml/);
-  assert.match(await read(dir, 'AGENTS.md'), /cargo\.allow/);
+  assert.match(await read(dir, 'AGENTS.md'), /cargo add/);
   assert.ok(await exists(dir, DEPS));
   assert.match(await readFile(join(dir, 'mise.toml'), 'utf8'), /^node = "26"$/m);
 });
