@@ -11,7 +11,7 @@ import { client, GitHubError, listAll, userToken } from './api.ts';
 import { installationToken } from './app.ts';
 import type { ApiPullPeople } from './contributor.ts';
 import { prCreateVerdict, pullPeople, withContributors } from './contributor.ts';
-import { localDepChange, remoteDepChange } from './depchange.ts';
+import { localDepChange, remoteDepChange } from './depread.ts';
 import type { PrConfig, PrFile, PrReview } from './policy.ts';
 import {
   DEFAULT_CONFIG,

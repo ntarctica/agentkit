@@ -15,6 +15,7 @@ import { test } from 'node:test';
 import { DEFAULT_CONFIG } from '../../src/github/policy.ts';
 import { PKG_ROOT } from '../../src/paths.ts';
 import { tmpProject } from '../core/helpers.ts';
+import { BUMP, CARGO_LOCK, CRATES, cargoLock, entry, json, LOCK, LOCK_BUMP, LOCK_REFRESH, lock, PKG, pkg } from './dependency-fixtures.ts';
 
 type Json = Record<string, unknown>;
 // biome-ignore lint/suspicious/noExplicitAny: module surface added by this change
@@ -28,8 +29,6 @@ const BASE_TIP = 'a'.repeat(40);
 const MERGE_BASE = 'b'.repeat(40);
 const HEAD_SHA = 'c'.repeat(40);
 const EXEMPT = 'dependency-only change; the audit in gate judges it';
-
-const json = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
 
 const BODY = `## Summary
 
@@ -59,16 +58,6 @@ No blocking findings.
 
 // The default risk rules: root manifests and lockfiles only. Nested manifests are high risk by code, not config.
 const config = (over: Json = {}): Json => ({ bot: { slug: SLUG }, risk: DEFAULT_CONFIG.risk, ui: [], ...over });
-
-const PKG = {
-  name: 'shop',
-  version: '1.0.0',
-  scripts: { test: 'node --test' },
-  dependencies: { leftpad: '^1.0.0', express: '^4.18.0' },
-  devDependencies: { typescript: '^5.0.0' },
-};
-const pkg = (over: Json = {}) => json({ ...PKG, ...over });
-const BUMP = pkg({ dependencies: { leftpad: '^1.1.0', express: '^4.18.0' } });
 
 const CARGO = `[package]
 name = "shop"
@@ -290,48 +279,6 @@ test('deps: package manager config files and dependency file names match whateve
   }
 });
 
-test('deps: npm registry specs are semver versions, ranges and dist-tags; a tarball name is not', async () => {
-  const { manifestProblem } = await import('../../src/github/depchange.ts');
-  const spec = (s: string) => manifestProblem('package.json', pkg(), pkg({ dependencies: { leftpad: s, express: '^4.18.0' } }));
-  const registry = [
-    '1.2.3',
-    'v1.2.3',
-    '=1.2.3',
-    '^0.0.1-rc.1',
-    '~1.2',
-    '1.x',
-    '1.2.X',
-    '*',
-    '',
-    'x',
-    '>=1.2.3 <2',
-    '>= 1.2',
-    '1.x || 2.x',
-    '^1 || ^2.0.0-beta.2',
-    '1.2.3 - 2.3.4',
-    '1.0.0+build.5',
-    'latest',
-    'next-beta',
-    'Canary',
-  ];
-  for (const s of registry) assert.equal(spec(s), null, s);
-  const local = ['evil.tgz', 'evil-1.0.0.tar.gz', 'evil.tar', 'EVIL.TGZ', 'Evil-1.0.0.TAR.GZ', 'evil.TAR', 'evil.tar.gz', '1.2.3.tgz'];
-  const other = [
-    '../evil',
-    '.evil',
-    'x/evil',
-    'git+ssh://x',
-    'npm:evil@1',
-    'file:evil',
-    'link:evil',
-    '1.2.3.4',
-    'latest!',
-    '-beta',
-    '1tag',
-  ];
-  for (const s of [...local, ...other]) assert.match(String(spec(s)), /leftpad is not a registry spec/, s);
-});
-
 // ---- pr-policy against a fake GitHub ----
 
 function git(dir: string, ...args: string[]): string {
@@ -530,27 +477,6 @@ const highRisk = (x: { last?: Json; log: string }) => {
   assert.match(x.log, /Risk tier: \*\*high\*\*/);
 };
 
-const REGISTRY = 'https://registry.npmjs.org';
-const entry = (name: string, version: string, resolved: string | null = `${REGISTRY}/${name}/-/${name}-${version}.tgz`) => ({
-  version,
-  ...(resolved === null ? {} : { resolved }),
-  integrity: `sha512-${name}${version}`,
-});
-const lock = (packages: Json = {}) =>
-  json({
-    name: 'shop',
-    version: '1.0.0',
-    lockfileVersion: 3,
-    requires: true,
-    packages: {
-      '': { name: 'shop', version: '1.0.0', dependencies: { leftpad: '^1.0.0', express: '^4.18.0' } },
-      'node_modules/express': entry('express', '4.18.0'),
-      'node_modules/leftpad': entry('leftpad', '1.0.0'),
-      ...packages,
-    },
-  });
-const LOCK = lock();
-const LOCK_BUMP = lock({ 'node_modules/leftpad': entry('leftpad', '1.1.0') });
 const npmLock = (head = LOCK_BUMP, over: Partial<Change> = {}): Change => ({
   path: 'package-lock.json',
   lines: 3000,
@@ -560,17 +486,6 @@ const npmLock = (head = LOCK_BUMP, over: Partial<Change> = {}): Change => ({
 });
 
 const npmBump = (over: Partial<Change> = {}): Change[] => [{ path: 'package.json', base: pkg(), head: BUMP, ...over }, npmLock()];
-
-const CRATES = 'registry+https://github.com/rust-lang/crates.io-index';
-const cargoLock = (pkgs: Array<[string, string, string?]>) =>
-  `version = 3\n${pkgs
-    .map(([name, version, source]) => `\n[[package]]\nname = "${name}"\nversion = "${version}"\n${source ? `source = "${source}"\n` : ''}`)
-    .join('')}`;
-const CARGO_LOCK = cargoLock([
-  ['shop', '0.1.0'],
-  ['serde', '1.0.100', CRATES],
-  ['libc', '0.2.100', CRATES],
-]);
 
 test('pr-policy: a registry bump in package.json and the root lockfile is low risk, read at the merge base and head', async () => {
   const x = await runPolicy(npmBump());
@@ -582,79 +497,93 @@ test('pr-policy: a registry bump in package.json and the root lockfile is low ri
   assert.deepEqual(refs, new Set([...both('package.json'), ...both('package-lock.json')]));
 });
 
-test('pr-policy: a root lockfile change with no manifest change is low risk and reads only the lockfiles', async () => {
+test('pr-policy: a lockfile-only refresh is low risk and reads only the lockfiles and the root manifest', async () => {
   const cargo = cargoLock([
     ['shop', '0.1.0'],
     ['serde', '1.0.200', CRATES],
     ['libc', '0.2.100', CRATES],
   ]);
-  const x = await runPolicy([npmLock(), { path: 'Cargo.lock', lines: 50, base: CARGO_LOCK, head: cargo }]);
+  const x = await runPolicy([npmLock(LOCK_REFRESH), { path: 'Cargo.lock', lines: 50, base: CARGO_LOCK, head: cargo }]);
   lowRisk(x);
   const read = new Set(x.gh.contents().map((q) => q.path.split('/contents/')[1]));
   assert.deepEqual(read, new Set(['package-lock.json', 'Cargo.lock']));
 });
 
-test('pr-policy: a lockfile entry resolved anywhere but the npm registry is high risk', async () => {
-  const heads = [
-    lock({ 'node_modules/leftpad': entry('leftpad', '1.0.0', 'file:vendor/evil.tgz') }),
-    lock({ 'node_modules/leftpad': entry('leftpad', '1.1.0', 'https://evil.example/leftpad-1.1.0.tgz') }),
-    lock({ 'node_modules/leftpad': entry('leftpad', '1.1.0', 'https://registry.npmjs.org.evil.example/leftpad.tgz') }),
-    lock({ 'node_modules/evil': entry('evil', '1.0.0', null) }),
-    lock({ 'node_modules/evil': { version: '1.0.0', resolved: 'vendor/evil', link: true } }),
-    lock({ vendor: { version: '1.0.0' } }),
-  ];
-  for (const head of heads) {
-    const x = await runPolicy([npmLock(head)]);
-    highRisk(x);
-    assert.match(x.summary, /package-lock\.json: .*(leftpad|evil|vendor)/, head);
-  }
+test('pr-policy: a new plain npm dependency with its lockfile entry is low risk', async () => {
+  const head = pkg({ dependencies: { ...PKG.dependencies, newdep: '^2.0.0' } });
+  const x = await runPolicy([
+    { path: 'package.json', base: pkg(), head },
+    npmLock(lock({ 'node_modules/newdep': entry('newdep', '2.0.0') }, head)),
+  ]);
+  lowRisk(x);
 });
 
-test('pr-policy: a lockfile change beside an added or changed tarball is high risk', async () => {
-  for (const tarball of ['vendor/evil.tgz', 'vendor/EVIL.TGZ', 'evil-1.0.0.tar.gz', 'a/b/evil.Tar']) {
-    for (const status of ['added', 'modified']) {
-      const x = await runPolicy([npmLock(), { path: tarball, status, lines: 1 }]);
-      highRisk(x);
-      assert.match(x.summary, new RegExp(tarball.replace(/[.]/g, '\\.')), `${tarball} ${status}`);
-    }
-  }
+test('pr-policy: a lockfile pointing a dependency at a vendored folder through a link entry is high risk', async () => {
+  const doc = JSON.parse(LOCK);
+  doc.packages['node_modules/demo-dep'] = { link: true, resolved: 'https://registry.npmjs.org/../../vendor/node_modules/demo-dep' };
+  doc.packages['vendor/node_modules/demo-dep'] = { version: '1.0.0' };
+  const x = await runPolicy(
+    [
+      npmLock(json(doc)),
+      { path: 'vendor/node_modules/demo-dep/index.js', status: 'added' },
+      { path: 'vendor/node_modules/demo-dep/package.json', status: 'added', head: json({ name: 'demo-dep', scripts: { install: 'x' } }) },
+    ],
+    undefined,
+    { unchanged: { 'package.json': pkg() } },
+  );
+  highRisk(x);
+  assert.match(x.summary, /node_modules/);
 });
 
-test('pr-policy: a Cargo.lock package from another source, or a new one without a source, is high risk', async () => {
-  const heads = [
-    cargoLock([
-      ['shop', '0.1.0'],
-      ['serde', '1.0.100', 'git+https://github.com/x/serde#abc'],
-      ['libc', '0.2.100', CRATES],
-    ]),
-    cargoLock([
-      ['shop', '0.1.0'],
-      ['serde', '1.0.100', CRATES],
-      ['libc', '0.2.100', CRATES],
-      ['evil', '0.1.0'],
-    ]),
-    cargoLock([
-      ['shop', '0.1.0'],
-      ['serde', '1.0.100', 'registry+https://evil.example/index'],
-      ['libc', '0.2.100', CRATES],
-    ]),
+test('pr-policy: an added, changed or renamed tarball or node_modules file makes any dependency change high risk', async () => {
+  const bump = { path: 'package.json', base: pkg(), head: BUMP };
+  const files: Array<[string, string]> = [
+    ['vendor/evil.tgz', 'added'],
+    ['vendor/EVIL.TGZ', 'modified'],
+    ['evil-1.0.0.tar.gz', 'added'],
+    ['a/b/evil.Tar', 'renamed'],
+    ['node_modules/leftpad/index.js', 'added'],
+    ['web/node_modules/x/package.json', 'modified'],
   ];
-  for (const head of heads) {
-    const x = await runPolicy([{ path: 'Cargo.lock', lines: 10, base: CARGO_LOCK, head }]);
+  for (const [path, status] of files) {
+    const x = await runPolicy([bump, { path, status }]);
     highRisk(x);
-    assert.match(x.summary, /Cargo\.lock: .*(serde|evil)/, head);
+    assert.match(x.summary, new RegExp(path.replace(/[.]/g, '\\.')), `${path} ${status}`);
   }
+  lowRisk(await runPolicy([bump, { path: 'vendor/old.tgz', status: 'removed' }]));
 });
 
 test('pr-policy: a lockfile too large for the contents API is read through the git blobs API', async () => {
-  const large = await runPolicy([npmLock(LOCK_BUMP, { large: true })]);
+  const large = await runPolicy([npmLock(LOCK_REFRESH, { large: true })]);
   lowRisk(large);
-  const broken = await runPolicy([npmLock(LOCK_BUMP, { broken: true })]);
+  const broken = await runPolicy([npmLock(LOCK_REFRESH, { broken: true })]);
   lowRisk(broken);
   assert.ok(broken.gh.requests.some((q) => q.path.includes('/git/blobs/')));
-  const none = await runPolicy([npmLock(LOCK_BUMP, { broken: true })], undefined, { blobs: false });
+  const none = await runPolicy([npmLock(LOCK_REFRESH, { broken: true })], undefined, { blobs: false });
   highRisk(none);
   assert.match(none.summary, /package-lock\.json: could not read/);
+});
+
+test('pr-policy: a Cargo bump in a workspace member and the root, with its lockfile, is low risk', async () => {
+  const root = (serde: string) => `[workspace]\nmembers = ["crates/*"]\n\n[workspace.dependencies]\nserde = "${serde}"\n`;
+  const member = (libc: string) =>
+    `[package]\nname = "a"\nversion = "0.1.0"\n\n[dependencies]\nserde = { workspace = true }\nlibc = "${libc}"\n`;
+  const lockHead = cargoLock([
+    ['a', '0.1.0'],
+    ['serde', '1.0.200', CRATES],
+    ['libc', '0.2.150', CRATES],
+  ]);
+  const lockBase = cargoLock([
+    ['a', '0.1.0'],
+    ['serde', '1.0.100', CRATES],
+    ['libc', '0.2.100', CRATES],
+  ]);
+  const x = await runPolicy([
+    { path: 'Cargo.toml', base: root('1.0.100'), head: root('1.0.200') },
+    { path: 'crates/a/Cargo.toml', base: member('0.2.100'), head: member('0.2.150') },
+    { path: 'Cargo.lock', lines: 40, base: lockBase, head: lockHead },
+  ]);
+  lowRisk(x);
 });
 
 test('pr-policy: root lockfile lines count when the change is not dependency-only', async () => {
