@@ -260,6 +260,14 @@ test('sync renders the catch-up step in plan and the rule in AGENTS.md', async (
   assert.match(await read(dir, 'AGENTS.md'), /Catch-up/);
 });
 
+test('pr-policy reruns when a PR is assigned or unassigned, so a new contributor gets a new verdict', async () => {
+  const dir = await tmpProject();
+  await core.init(dir);
+  const ci = await read(dir, '.github/workflows/agentkit-policy.yml');
+  const types = /\n {2}pull_request:\n {4}types: \[([^\]]*)\]/.exec(ci)?.[1].split(/,\s*/) ?? [];
+  for (const t of ['assigned', 'unassigned']) assert.ok(types.includes(t), `${t} not in ${types.join(', ')}`);
+});
+
 // ---- CLI against a fake GitHub ----
 
 function git(dir: string, ...args: string[]): string {
