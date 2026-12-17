@@ -491,6 +491,24 @@ test('pr-policy: a returning contributor passes with an owner approval and a Cat
   assert.equal(gh.automerge().length, 0, 'a person merges it');
 });
 
+test('pr-policy: accepts Enterprise Managed User logins (name_shortcode)', async () => {
+  const world = { ...ESTABLISHED, authored: { carol_acme: many(4) } };
+  const active = await runPolicy(world, { assignees: [{ login: 'carol_acme' }] }, []);
+  assert.equal(active.statuses.at(-1)?.state, 'success', active.summary + active.r.stderr);
+  const fresh = await runPolicy(ESTABLISHED, { assignees: [{ login: 'erin_acme' }] }, []);
+  assert.equal(fresh.statuses.at(-1)?.state, 'failure', fresh.r.stderr);
+  assert.match(fresh.summary, /erin_acme/);
+});
+
+test('pr-policy: a login that could carry search syntax is an error verdict, never a search', async () => {
+  for (const login of ['carol author:octo', 'carol"', "carol'", 'carol:x', 'repo:acme/other']) {
+    const { r, statuses, gh } = await runPolicy(ESTABLISHED, { assignees: [{ login }] }, []);
+    assert.notEqual(r.status, 0, login);
+    assert.equal(statuses.at(-1)?.state, 'error', login);
+    assert.equal(gh.searches().length, 0, login);
+  }
+});
+
 test('pr-policy: an unreadable contributor history is an error verdict', async () => {
   const { r, statuses } = await runPolicy('error', {}, []);
   assert.notEqual(r.status, 0);

@@ -85,7 +85,9 @@ export function contributorRule(input: PolicyInput): ContributorVerdict | null {
 
 // ---- gathering ----
 
-const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+// Letters, digits, hyphens and underscores (Enterprise Managed Users are name_shortcode). No spaces, quotes or
+// colons: a login goes into a search query string, where those would add qualifiers.
+const LOGIN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 const search = (v: string, first: number) =>
   `search(query: $${v}, type: ISSUE, first: ${first}) { issueCount nodes { ... on PullRequest { mergedAt } } }`;
 
