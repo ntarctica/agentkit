@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
@@ -96,6 +96,7 @@ export interface NpmVersion {
   installScript?: boolean;
   bundles?: string[] | true;
   deps?: Record<string, string>;
+  raw?: Record<string, unknown>; // further fields of the version document, served as given
 }
 
 // ---- cargo ----
@@ -215,6 +216,7 @@ export async function fakeServices(cfg: FakeConfig = {}) {
                 ? { attestations: { url: `https://registry.npmjs.org/-/npm/v1/attestations/${name}@${v}`, provenance: {} } }
                 : {}),
             },
+            ...(m.raw ?? {}),
           };
         }
         res.end(JSON.stringify({ name, time, versions }));
@@ -284,8 +286,10 @@ export const DEAD_ENV = {
   AGENTKIT_CRATES_INDEX: DEAD_URL,
 };
 
-// Run the audit with fake services, closing them afterwards.
+// Run the audit with fake services, closing them afterwards. Each call stands for its own registry, so the
+// registry caches of an earlier call are removed first.
 export async function audit(dir: string, cfg: FakeConfig, env: NodeJS.ProcessEnv = {}, args: string[] = []): Promise<Run> {
+  await rm(join(dir, '.agentkit/.state'), { recursive: true, force: true });
   const svc = await fakeServices(cfg);
   try {
     return await deps(dir, ['audit', ...args], { env: { ...svc.env, ...env } });

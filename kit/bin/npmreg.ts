@@ -11,9 +11,10 @@ export interface NpmVersion {
   time?: string;
   integrity?: string;
   attested: boolean; // dist.attestations: published with provenance
-  installScript: boolean;
+  installScript: boolean; // derived as npm does: hasInstallScript, gypfile, or a pre/post/install script
   deps: Record<string, string>; // dependencies and optionalDependencies
   bundles?: string[] | true; // bundleDependencies or bundledDependencies
+  raw: Record<string, unknown>; // the version document, for comparison with a lock entry
 }
 
 export interface NpmDoc {
@@ -24,6 +25,7 @@ export interface NpmDoc {
 interface RawVersion {
   dist?: { integrity?: string; attestations?: unknown };
   hasInstallScript?: boolean;
+  gypfile?: boolean;
   scripts?: Record<string, unknown>;
   dependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;
@@ -39,12 +41,57 @@ function bundlesOf(v: RawVersion): string[] | true | undefined {
   return Array.isArray(b) ? b.map(String) : undefined;
 }
 
+// The fields of a version document that the audit reads; cached per version, since a published version's
+// document does not change.
+const KEEP = [
+  'dependencies',
+  'optionalDependencies',
+  'peerDependencies',
+  'peerDependenciesMeta',
+  'bundleDependencies',
+  'bundledDependencies',
+  'acceptDependencies',
+  'engines',
+  'os',
+  'cpu',
+  'libc',
+  'bin',
+  'workspaces',
+  '_hasShrinkwrap',
+  'hasInstallScript',
+  'gypfile',
+] as const;
+
+function keep(meta: RawVersion): Record<string, unknown> {
+  const m = meta as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const k of KEEP) if (m[k] !== undefined) out[k] = m[k];
+  const scripts = Object.fromEntries(Object.entries(meta.scripts ?? {}).filter(([k]) => INSTALL_SCRIPTS.includes(k)));
+  if (Object.keys(scripts).length) out.scripts = scripts;
+  out.dist = { integrity: meta.dist?.integrity, ...(meta.dist?.attestations ? { attestations: true } : {}) };
+  return out;
+}
+
+function toVersion(meta: RawVersion, time: string | undefined): NpmVersion {
+  const scripts = meta.scripts ?? {};
+  return {
+    time,
+    integrity: sha512(meta.dist?.integrity),
+    attested: meta.dist?.attestations !== undefined && meta.dist.attestations !== null,
+    installScript: meta.hasInstallScript === true || meta.gypfile === true || INSTALL_SCRIPTS.some((k) => typeof scripts[k] === 'string'),
+    deps: { ...(meta.dependencies ?? {}), ...(meta.optionalDependencies ?? {}) },
+    bundles: bundlesOf(meta),
+    raw: meta as Record<string, unknown>,
+  };
+}
+
 export class NpmRegistry {
   private readonly base = (process.env.AGENTKIT_NPM_REGISTRY ?? REGISTRY).replace(/\/$/, '');
   private readonly docs = new Map<string, Promise<NpmDoc | null>>();
   private readonly times: Record<string, string>;
   private readonly integrity: Record<string, string>;
   private readonly created: Record<string, string>;
+  private readonly versionCache: Record<string, RawVersion>;
   private dirty = false;
   private readonly root: string;
 
@@ -53,7 +100,29 @@ export class NpmRegistry {
     this.times = readCache(root, 'npm-times.json');
     this.integrity = readCache(root, 'npm-integrity.json');
     this.created = readCache(root, 'npm-created.json');
+    this.versionCache = readCache(root, 'npm-versions.json') as unknown as Record<string, RawVersion>;
   }
+
+  // One version: from the cache, else from the document (and then cached). Null: the registry does not know
+  // the name; undefined: it does not know the version.
+  async version(name: string, version: string): Promise<NpmVersion | null | undefined> {
+    const id = `${name}@${version}`;
+    const cached = this.versionCache[id];
+    if (cached !== undefined && this.times[id] !== undefined) return toVersion(cached, this.times[id]);
+    const doc = await this.doc(name);
+    if (doc === null) return null;
+    const v = doc.versions.get(version);
+    if (v !== undefined) {
+      this.versionCache[id] = keep(v.raw as RawVersion);
+      this.dirty = true;
+    }
+    return v;
+  }
+
+  hasVersion = (name: string, version: string): boolean => {
+    const id = `${name}@${version}`;
+    return this.versionCache[id] !== undefined && this.times[id] !== undefined;
+  };
 
   // The package document, or null when the registry does not know the name. Fetched once per run.
   doc(name: string): Promise<NpmDoc | null> {
@@ -74,20 +143,11 @@ export class NpmRegistry {
       throw e;
     }
     const versions = new Map<string, NpmVersion>();
-    for (const [v, meta] of Object.entries(raw.versions ?? {})) {
-      const scripts = meta.scripts ?? {};
-      versions.set(v, {
-        time: raw.time?.[v],
-        integrity: sha512(meta.dist?.integrity),
-        attested: meta.dist?.attestations !== undefined && meta.dist.attestations !== null,
-        installScript: meta.hasInstallScript === true || INSTALL_SCRIPTS.some((s) => typeof scripts[s] === 'string'),
-        deps: { ...(meta.dependencies ?? {}), ...(meta.optionalDependencies ?? {}) },
-        bundles: bundlesOf(meta),
-      });
-    }
+    for (const [v, meta] of Object.entries(raw.versions ?? {})) versions.set(v, toVersion(meta, raw.time?.[v]));
+    // Cached values are immutable per version: a fetch fills gaps and never replaces an entry.
     for (const [v, m] of versions) {
-      if (m.time) this.times[`${name}@${v}`] = m.time;
-      if (m.integrity) this.integrity[`${name}@${v}`] = m.integrity;
+      if (m.time) this.times[`${name}@${v}`] ??= m.time;
+      if (m.integrity) this.integrity[`${name}@${v}`] ??= m.integrity;
     }
     const created = raw.time?.created;
     if (created) this.created[name] = created;
@@ -111,6 +171,7 @@ export class NpmRegistry {
     writeCache(this.root, 'npm-times.json', this.times);
     writeCache(this.root, 'npm-integrity.json', this.integrity);
     writeCache(this.root, 'npm-created.json', this.created);
+    writeCache(this.root, 'npm-versions.json', this.versionCache as unknown as Record<string, string>);
   }
 }
 

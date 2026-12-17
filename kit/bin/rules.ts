@@ -5,12 +5,12 @@
 //   3  a changed package is at least minReleaseAgeDays old, unless an advisory for an in-use version names
 //      it as the fixed version, or a release exempt that way pins it exactly and the name is already in use
 //   4  npm: a changed package with an in-use version keeps provenance within its major line and adds no
-//      install script, unless rule 3 exempts it
+//      install script, unless rule 3 exempts it. Both come from the registry, never from the lockfile.
 import type { Exception, Locked } from './common.ts';
 import { DAY_MS } from './common.ts';
 import { fixes } from './osv.ts';
 
-export type Pkg = Pick<Locked, 'ecosystem' | 'name' | 'version'> & { installScript?: boolean };
+export type Pkg = Pick<Locked, 'ecosystem' | 'name' | 'version'>;
 
 export interface Facts {
   now: number;
@@ -21,6 +21,7 @@ export interface Facts {
   time(p: Pkg): string | undefined;
   yanked(p: Pkg): boolean; // cargo
   attested(p: Pkg): boolean | undefined; // npm: published with provenance; undefined when unknown
+  installScript(p: Pkg): boolean | undefined; // npm: from the registry document, never the lockfile
 }
 
 export interface Finding {
@@ -82,7 +83,7 @@ export function changed(p: Pkg, f: Facts, exempt: boolean, bundled = false): { f
   if (p.ecosystem === 'npm' && inUse.length > 0 && !exempt && !f.excepted('trust', p)) {
     const had = inUse.find((u) => major(u.version) === major(p.version) && f.attested(u) === true);
     if (had && f.attested(p) === false) findings.push({ rule: 4, text: `${label(p)}: no provenance; ${label(had)} had it` });
-    if (p.installScript === true && !inUse.some((u) => u.installScript === true)) {
+    if (f.installScript(p) === true && !inUse.some((u) => f.installScript(u) === true)) {
       findings.push({ rule: 4, text: `${label(p)}: adds an install script; no in-use version had one` });
     }
   }

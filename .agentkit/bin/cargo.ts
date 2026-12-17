@@ -141,7 +141,7 @@ export function seed(root: string): string[] {
   ].sort();
 }
 
-type LockPackage = { name: string; version: string; source?: string; checksum?: string };
+type LockPackage = { name: string; version: string; source?: string; checksum?: string; dependencies: string[] };
 
 function lockPackages(root: string): LockPackage[] | null {
   const path = join(root, 'Cargo.lock');
@@ -156,6 +156,7 @@ function lockPackagesOf(doc: TomlTable): LockPackage[] {
     version: str(p.version),
     source: typeof p.source === 'string' ? p.source : undefined,
     checksum: typeof p.checksum === 'string' ? p.checksum : undefined,
+    dependencies: Array.isArray(p.dependencies) ? p.dependencies.map(str) : [],
   }));
 }
 
@@ -207,7 +208,15 @@ function lockedFrom(pkgs: LockPackage[]): Locked[] {
   const seen = new Map<string, Locked>();
   for (const p of pkgs) {
     if (p.source && CRATES_IO.test(p.source)) {
-      seen.set(`${p.name}@${p.version}`, { ecosystem: 'cargo', name: p.name, version: p.version, digest: p.checksum });
+      seen.set(`${p.name}@${p.version}`, {
+        ecosystem: 'cargo',
+        name: p.name,
+        version: p.version,
+        digest: p.checksum,
+        // A Cargo.lock dependency is "name", "name version" or "name version (source)".
+        lockDeps: p.dependencies.map((d) => d.split(' ')[0]),
+        raw: { source: p.source, checksum: p.checksum, dependencies: p.dependencies },
+      });
     }
   }
   return [...seen.values()];

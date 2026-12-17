@@ -13,7 +13,7 @@ export interface CrateDoc {
 export interface IndexEntry {
   yanked: boolean;
   cksum: string; // sha256 of the .crate file
-  deps: Array<{ name: string; req: string }>; // real crate names
+  deps: Array<{ name: string; req: string; kind: string }>; // real crate names; kind normal, build or dev
 }
 
 export function sparsePath(name: string): string {
@@ -104,12 +104,12 @@ export async function indexEntries(pkgs: Locked[]): Promise<Map<string, IndexEnt
         vers: string;
         yanked?: boolean;
         cksum?: string;
-        deps?: Array<{ name: string; req: string; package?: string }>;
+        deps?: Array<{ name: string; req: string; package?: string; kind?: string }>;
       };
       out.set(`${name}@${e.vers}`, {
         yanked: e.yanked === true,
         cksum: String(e.cksum ?? ''),
-        deps: (e.deps ?? []).map((d) => ({ name: d.package ?? d.name, req: String(d.req) })),
+        deps: (e.deps ?? []).map((d) => ({ name: d.package ?? d.name, req: String(d.req), kind: d.kind ?? 'normal' })),
       });
     }
   });

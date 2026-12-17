@@ -40,8 +40,10 @@ export interface Locked {
   bundled?: boolean; // npm: shipped inside its parent's tarball, so the lockfile has no integrity for it
   // npm, bundled: the nearest non-bundled ancestor and the install name it must list in bundleDependencies.
   bundler?: { name: string; version: string; child: string };
-  installScript?: boolean; // npm: hasInstallScript in the lockfile entry
   deps?: Record<string, string>; // npm: dependencies and optionalDependencies of the lockfile entry
+  key?: string; // npm: the lockfile key
+  raw?: Record<string, unknown>; // the lockfile entry as written: compared with the base and the registry
+  lockDeps?: string[]; // cargo: names in the Cargo.lock entry's dependencies
 }
 
 export interface CheckResult {

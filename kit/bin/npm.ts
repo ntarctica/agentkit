@@ -17,7 +17,10 @@ export function names(pkg: Manifest): string[] {
 export const TARBALL = /\.(?:tgz|tar\.gz|tar)$/i;
 
 // Registry specs are versions, ranges and tags. Anything with a scheme, a path or a tarball name is not.
-export const isRegistrySpec = (spec: string) => !/[:/]/.test(spec) && !/^[.~]/.test(spec) && !TARBALL.test(spec);
+// npm-package-arg isFilespec: a leading ".", "~/", "/" or "\\" is a path. "~1.2.3" is a semver range.
+const PATHSPEC = /^(?:\.|~\/|[/\\])/;
+
+export const isRegistrySpec = (spec: string) => !/[:/\\]/.test(spec) && !PATHSPEC.test(spec) && !TARBALL.test(spec);
 
 // file:/link: inside the repo and workspace: are local and allowed. The tarball suffix decides first, as in
 // npm: any spec ending in one is a local tarball, allowed only as a file: path inside the repository.
@@ -79,7 +82,7 @@ function specName(spec: string): string {
 function isRegistryArg(spec: string): boolean {
   const name = specName(spec);
   const version = spec.slice(name.length + 1);
-  if (/[:]/.test(spec) || /^[.~/]/.test(spec) || TARBALL.test(spec)) return false;
+  if (/[:]/.test(spec) || PATHSPEC.test(spec) || TARBALL.test(spec)) return false;
   if (!name.startsWith('@') && name.includes('/')) return false;
   if (name.startsWith('@') && name.split('/').length !== 2) return false;
   return !/[/]/.test(version);

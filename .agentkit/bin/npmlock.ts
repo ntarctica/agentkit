@@ -136,14 +136,34 @@ const SHA512 = /^sha512-[A-Za-z0-9+/]{86}==$/;
 export const sha512 = (sri: string | undefined) => (sri !== undefined && SHA512.test(sri) ? sri : undefined);
 
 const NM = 'node_modules/';
-const installName = (key: string) => key.slice(key.lastIndexOf(NM) + NM.length);
+
+// Keys are parsed by path segment: "node_modules/@xnode_modules/foo" installs @xnode_modules/foo, not foo.
+const segs = (key: string) => key.split('/');
+const lastNm = (parts: string[]) => parts.lastIndexOf('node_modules');
+export const isInstalledKey = (key: string) => segs(key).includes('node_modules');
+
+// The package name installed at `key`: the segment after the last node_modules segment, two when scoped.
+export function installName(key: string): string {
+  const parts = segs(key);
+  const i = lastNm(parts);
+  if (i < 0) return key;
+  const first = parts[i + 1] ?? '';
+  return first.startsWith('@') ? `${first}/${parts[i + 2] ?? ''}` : first;
+}
+
+// The directory that holds the first node_modules segment of `key` ('' for the root).
+export function nmPrefix(key: string): string {
+  const parts = segs(key);
+  return parts.slice(0, parts.indexOf('node_modules')).join('/');
+}
 
 // Key of the package whose node_modules holds `key`; null when `key` sits in the root's or a workspace's node_modules.
 function parentKey(key: string): string | null {
-  const i = key.lastIndexOf(`/${NM}`);
-  if (i < 0) return null;
-  const parent = key.slice(0, i);
-  return parent.startsWith(NM) || parent.includes(`/${NM}`) ? parent : null;
+  const parts = segs(key);
+  const i = lastNm(parts);
+  if (i <= 0) return null;
+  const parent = parts.slice(0, i).join('/');
+  return isInstalledKey(parent) ? parent : null;
 }
 
 // inBundle is trusted only for an entry nested in another package, without its own resolved, whose nearest
@@ -179,7 +199,7 @@ function lockEntries(lock: Lockfile | null): Installed[] {
   const packages = lock?.packages ?? {};
   const out: Installed[] = [];
   for (const [key, entry] of Object.entries(packages)) {
-    if (!key.includes(NM) || entry.link) continue;
+    if (!isInstalledKey(key) || entry.link) continue;
     const bundler = bundlerOf(packages, key, entry);
     out.push({ key, name: entry.name ?? installName(key), entry, bundled: bundler !== null, bundler });
   }
@@ -235,9 +255,9 @@ function linkErrors(root: string, packages: Record<string, LockEntry>, manifests
   const dirs = localDirs(root, manifests);
   const errors: string[] = [];
   for (const [key, e] of Object.entries(packages)) {
-    if (key.includes(NM)) {
-      const prefix = key.slice(0, key.indexOf(NM));
-      if (prefix !== '' && !(prefix.endsWith('/') && dirs.has(prefix.slice(0, -1)))) {
+    if (isInstalledKey(key)) {
+      const prefix = nmPrefix(key);
+      if (prefix !== '' && !dirs.has(prefix)) {
         errors.push(`package-lock.json ${key}: node_modules outside the root, a workspace or a declared local package`);
         continue;
       }
@@ -295,7 +315,7 @@ function undeclaredFiles(packages: Record<string, LockEntry & Manifest>, manifes
     }
   }
   return Object.entries(packages)
-    .filter(([k, e]) => k.includes(NM) && !e.link && isLocal(e) && !allowed.has(k))
+    .filter(([k, e]) => isInstalledKey(k) && !e.link && isLocal(e) && !allowed.has(k))
     .map(([k, e]) => `package-lock.json ${k}: resolved "${e.resolved}" is not declared as a file: dependency in package.json`);
 }
 
@@ -321,29 +341,30 @@ function entryErrors(root: string, { key, name, entry: e, bundled }: Installed):
   return errors;
 }
 
-// Registry packages in a lockfile, by real name. Entries resolved from file: paths are local and skipped;
-// check() rejects every other non-registry source before audit runs.
+// Registry packages in a lockfile, by real name, one per entry: entries that share a name, version and digest
+// are kept apart, because each is verified against the registry. Entries resolved from file: paths are local and
+// skipped; check() rejects every other non-registry source before audit runs.
 export function lockedFrom(lock: Lockfile | null): Locked[] {
   const packages = lock?.packages ?? {};
-  const seen = new Map<string, Locked>();
-  for (const { name, entry, bundled, bundler } of lockEntries(lock)) {
+  const out: Locked[] = [];
+  for (const { key, name, entry, bundled, bundler } of lockEntries(lock)) {
     if (!entry.version || isLocal(entry)) continue;
-    const digest = sha512(entry.integrity);
     const parent = bundler ? packages[bundler.key] : undefined;
-    seen.set(`${name}@${entry.version} ${digest} ${bundled}`, {
+    out.push({
       ecosystem: 'npm',
       name,
       version: entry.version,
-      digest,
+      digest: sha512(entry.integrity),
       bundled,
       ...(bundler && parent
         ? { bundler: { name: parent.name ?? installName(bundler.key), version: String(parent.version), child: bundler.child } }
         : {}),
-      installScript: entry.hasInstallScript === true,
       deps: { ...(entry.dependencies ?? {}), ...(entry.optionalDependencies ?? {}) },
+      key,
+      raw: entry as Record<string, unknown>,
     });
   }
-  return [...seen.values()];
+  return out;
 }
 
 export const locked = (root: string): Locked[] => lockedFrom(readJson<Lockfile>(join(root, 'package-lock.json'), root));

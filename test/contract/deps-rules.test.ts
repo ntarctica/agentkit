@@ -70,32 +70,33 @@ test('rule 3: an advisory for another package, ecosystem or fixed version does n
 });
 
 test('rule 3: a sibling in use that the fix release pins exactly is exempt; a range or a new name is not', async () => {
-  const cfg: FakeConfig = {
+  // The registry's foo@1.1.0 lists the same dependencies as its lock entry, as a real release would.
+  const cfg = (deps: Record<string, string>): FakeConfig => ({
     npm: {
-      foo: versions({ '1.0.0': {}, '1.1.0': { time: fresh() } }),
+      foo: versions({ '1.0.0': {}, '1.1.0': { time: fresh(), deps } }),
       'foo-core': versions({ '1.0.0': {}, '1.1.0': { time: fresh() } }),
       'foo-new': versions({ '1.1.0': { time: fresh() } }),
     },
     vulns: { 'npm:foo@1.0.0': ['GHSA-fix'] },
     advisories: { 'GHSA-fix': [{ ecosystem: 'npm', name: 'foo', fixed: ['1.1.0'] }] },
-  };
+  });
   const pinned = await upgrade(
     { foo: '1.0.0', 'foo-core': '1.0.0' },
     { foo: { version: '1.1.0', dependencies: { 'foo-core': '1.1.0' } }, 'foo-core': '1.1.0' },
   );
-  const ok = await audit(pinned.dir, cfg, pinned.env);
+  const ok = await audit(pinned.dir, cfg({ 'foo-core': '1.1.0' }), pinned.env);
   assert.equal(ok.status, 0, ok.stderr);
 
   const ranged = await upgrade(
     { foo: '1.0.0', 'foo-core': '1.0.0' },
     { foo: { version: '1.1.0', dependencies: { 'foo-core': '^1.1.0' } }, 'foo-core': '1.1.0' },
   );
-  const range = await audit(ranged.dir, cfg, ranged.env);
+  const range = await audit(ranged.dir, cfg({ 'foo-core': '^1.1.0' }), ranged.env);
   assert.equal(range.status, 1);
   assert.match(range.stderr, /rule 3: foo-core@1\.1\.0/);
 
   const added = await upgrade({ foo: '1.0.0' }, { foo: { version: '1.1.0', dependencies: { 'foo-new': '1.1.0' } }, 'foo-new': '1.1.0' });
-  const fresh2 = await audit(added.dir, cfg, added.env);
+  const fresh2 = await audit(added.dir, cfg({ 'foo-new': '1.1.0' }), added.env);
   assert.equal(fresh2.status, 1);
   assert.match(fresh2.stderr, /rule 3: foo-new@1\.1\.0/);
 });
@@ -160,14 +161,14 @@ test('rule 4: provenance lost within a major line fails; across majors it does n
 });
 
 test('rule 4: an install script that no in-use version had fails', async () => {
-  const npm = { foo: versions({ '1.0.0': {}, '1.3.0': { installScript: true } }) };
   const added = await upgrade({ foo: '1.0.0' }, { foo: { version: '1.3.0', hasInstallScript: true } });
-  const r = await audit(added.dir, { npm }, added.env);
+  const r = await audit(added.dir, { npm: { foo: versions({ '1.0.0': {}, '1.3.0': { installScript: true } }) } }, added.env);
   assert.equal(r.status, 1);
   assert.match(r.stderr, /rule 4: foo@1\.3\.0: adds an install script/);
 
   const had = await upgrade({ foo: { version: '1.0.0', hasInstallScript: true } }, { foo: { version: '1.3.0', hasInstallScript: true } });
-  const ok = await audit(had.dir, { npm }, had.env);
+  const both = { npm: { foo: versions({ '1.0.0': { installScript: true }, '1.3.0': { installScript: true } }) } };
+  const ok = await audit(had.dir, both, had.env);
   assert.equal(ok.status, 0, ok.stderr);
 });
 
@@ -266,6 +267,8 @@ test('bundled entries: the parent version document must list the bundle', async 
   const { dir, env } = await upgrade({}, entries);
   const honest = await audit(dir, { npm: { parent: versions({ '1.0.0': { bundles: ['inner'] } }) }, absent: ['inner'] }, env);
   assert.equal(honest.status, 0, honest.stderr);
+  // bundleDependencies: true in the registry means every dependency, so the lock entry lists the same edge.
+  await writeNpm(dir, {}, { ...entries, parent: { ...entries.parent, dependencies: { inner: '^1.0.0' } } });
   const all = await audit(
     dir,
     { npm: { parent: versions({ '1.0.0': { bundles: true, deps: { inner: '^1.0.0' } } }) }, absent: ['inner'] },
@@ -273,6 +276,7 @@ test('bundled entries: the parent version document must list the bundle', async 
   );
   assert.equal(all.status, 0, all.stderr);
 
+  await writeNpm(dir, {}, entries);
   const forged = await audit(dir, { npm: { parent: versions({ '1.0.0': {} }) }, absent: ['inner'] }, env);
   assert.equal(forged.status, 1);
   assert.match(forged.stderr, /inner@1\.0\.0: parent@1\.0\.0 does not bundle inner in the registry; treated as not bundled/);
