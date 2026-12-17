@@ -87,3 +87,17 @@ test('a file: lockfile entry needs a manifest file: spec naming the same path', 
   );
   await fails('undeclared file: entry');
 });
+
+test('a [__proto__] table in a workspace member does not hide a git dependency', async () => {
+  const dir = await project();
+  await put(dir, 'Cargo.toml', '[workspace]\nmembers = ["crates/*"]\n');
+  await put(
+    dir,
+    'crates/a/Cargo.toml',
+    '[package]\nname = "a"\nversion = "0.1.0"\n\n[__proto__]\nworkspace = true\n\n[dependencies]\nrand = { git = "https://github.com/someone/rand" }\n',
+  );
+  await put(dir, 'Cargo.lock', 'version = 4\n\n[[package]]\nname = "a"\nversion = "0.1.0"\n');
+  const r = await deps(dir, 'check');
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /rand \(crates\/a\/Cargo\.toml dependencies\): git source/);
+});

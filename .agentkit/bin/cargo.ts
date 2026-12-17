@@ -23,6 +23,8 @@ const DEP_TABLES = ['dependencies', 'dev-dependencies', 'build-dependencies', 'd
 const CRATES_IO = /^(registry\+https:\/\/github\.com\/rust-lang\/crates\.io-index|sparse\+https:\/\/index\.crates\.io\/)$/;
 
 const isTable = (v: TomlValue | undefined): v is TomlTable => typeof v === 'object' && v !== null && !Array.isArray(v);
+// TOML tables have no prototype, so String() on one throws. Non-strings become their JSON text.
+const str = (v: TomlValue | undefined): string => (typeof v === 'string' ? v : JSON.stringify(v ?? null));
 
 export class ManifestError extends Error {}
 
@@ -84,9 +86,9 @@ export function manifests(root: string): string[] {
   const out = [rootManifest];
   const ws = doc.workspace;
   if (isTable(ws) && Array.isArray(ws.members)) {
-    const exclude = new Set((Array.isArray(ws.exclude) ? ws.exclude : []).map((e) => resolve(root, String(e))));
+    const exclude = new Set((Array.isArray(ws.exclude) ? ws.exclude : []).map((e) => resolve(root, str(e))));
     for (const m of ws.members) {
-      for (const dir of expand(root, String(m))) {
+      for (const dir of expand(root, str(m))) {
         const p = join(dir, 'Cargo.toml');
         if (!exclude.has(resolve(dir)) && existsSync(p) && !out.includes(p)) out.push(p);
       }
@@ -141,8 +143,8 @@ function lockPackages(root: string): LockPackage[] | null {
 function lockPackagesOf(doc: TomlTable): LockPackage[] {
   const pkgs = Array.isArray(doc.package) ? doc.package : [];
   return pkgs.filter(isTable).map((p) => ({
-    name: String(p.name),
-    version: String(p.version),
+    name: str(p.name),
+    version: str(p.version),
     source: typeof p.source === 'string' ? p.source : undefined,
     checksum: typeof p.checksum === 'string' ? p.checksum : undefined,
   }));
