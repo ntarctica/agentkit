@@ -11,7 +11,6 @@ const USAGE = `agentkit <command>
   sync [dir] [--force]       re-render managed files from kit
   verify [dir]               exit 1 if managed files drift (CI)
   status [dir]               drift and verb state
-  tour [--out <file>] [--proposed]  write one HTML page that explains the project (default .agentkit/tour.html)
   eval mine <repo> <commit> --grader <cmd> [--id x]
   eval run --agent <spec>... [--config default|none|<name>]... [--trials 5] [--task id]...
            [--sandbox container|host] [--suite deps]
@@ -51,8 +50,6 @@ const { positionals, values } = parseArgs({
     draft: { type: 'boolean' },
     pr: { type: 'string' },
     'dry-run': { type: 'boolean' },
-    out: { type: 'string' },
-    proposed: { type: 'boolean' },
   },
 });
 
@@ -83,21 +80,7 @@ async function main(): Promise<number> {
       for (const e of s.drift) console.log(`  ${e.kind.padEnd(9)} ${e.path}`);
       for (const [v, st] of Object.entries(s.verbs)) console.log(`  verbs/${v.padEnd(9)} ${st}`);
       if (s.lint.length) console.log(`  lint           ${s.lint.join('; ')}`);
-      const a = s.architecture;
-      if (a) {
-        const state = !a.present ? 'none (run /map)' : !a.valid ? 'invalid' : `${a.unmapped} unmapped files, ${a.emptyParts} empty parts`;
-        console.log(`  architecture   ${state}${a.proposed ? '; proposal pending' : ''}`);
-        const miss = a.missingEvidence;
-        if (miss.length) {
-          const more = miss.length > 5 ? ` and ${miss.length - 5} more` : '';
-          console.log(`  architecture   ${miss.length} missing evidence paths: ${miss.slice(0, 5).join(', ')}${more}`);
-        }
-      }
       return 0;
-    }
-    case 'tour': {
-      const { tour } = await import('./tour/index.ts');
-      return tour(process.cwd(), { out: values.out, proposed: values.proposed });
     }
     case 'eval':
       return evalCmd(rest);

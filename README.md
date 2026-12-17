@@ -1,6 +1,6 @@
 # agentkit
 
-Syncs an agent development harness into projects: instructions, workflows, deterministic gates, CI. Runs model × harness evals. Writes one HTML page that explains each project.
+Syncs an agent development harness into projects: instructions, workflows, deterministic gates, CI. Runs model × harness evals.
 
 ## Install
 
@@ -15,7 +15,6 @@ cd ~/src/agentkit && mise install && npm install && npm link
 agentkit init ~/src/project     # managed files + project-owned stubs
 agentkit sync ~/src/project     # re-render after agentkit changes
 agentkit verify                 # exit 1 on drift (CI runs this)
-agentkit tour                   # write .agentkit/tour.html
 ```
 
 After `init`: implement `verbs/*`, fill in `.agentkit/project.md`, set toolchain in `mise.toml`, run `agentkit sync`.
@@ -76,17 +75,6 @@ Limit: the agent can still reach your own `gh` login on the same machine. Deny r
 ## Code shape
 
 `.agentkit/shape.json` (project-owned) sets line limits per file: source 500, test 1000 by default. `node .agentkit/bin/shape.ts check` runs in the pre-commit hook, the Stop hook and CI. `init` (run by `agentkit init`) records files already over the limit as a baseline; they may shrink but not grow, and `tighten` records smaller sizes. Only the user edits `shape.json`. Function size and complexity use the language linters: `agentkit init` writes a `clippy.toml` (80 lines, complexity 15, 6 arguments) for Cargo projects, and `agentkit status` warns when `clippy::too_many_lines`, `clippy::cognitive_complexity` or Biome `noExcessiveCognitiveComplexity` are not enabled.
-
-## Architecture
-
-Each project can carry a system map in `.agentkit/architecture.json`: parts (apps, services, agents, stores, jobs, external systems, people), the links between them, walk-through flows, decisions with code evidence and cited sources, and up to five stories. The `map` workflow drafts a first map; the `architecture` workflow updates it with each design change. Files that belong to no part show as drift warnings in `agentkit status`.
-
-## Project tour
-
-`agentkit tour` writes one self-contained HTML page for the project in the current directory: stories first, then the system picture, decisions, hard problems, review debates and flows, grounded in code evidence and the project's records (hard problems, merged PRs and their review records). It starts no server.
-
-- `--out <file>`: write to this path. Default `.agentkit/tour.html`.
-- `--proposed`: build the page from `.agentkit/architecture.proposed.json` instead of the current map, to review a proposal before it is committed.
 
 ## Evals
 

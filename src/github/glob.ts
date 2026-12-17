@@ -1,4 +1,4 @@
-// Path globs for architecture maps: `**` (any depth, including none), `*` (within a segment), `?` (one char).
+// Path globs for risk and UI rules: `**` (any depth, including none), `*` (within a segment), `?` (one char).
 // A pattern without wildcards matches that path and everything below it.
 
 const cache = new Map<string, RegExp>();
