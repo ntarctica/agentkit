@@ -247,6 +247,49 @@ test('deps: YOLO_PROTECTED paths are never exempt', async () => {
   );
 });
 
+test('deps: key order outside the dependency tables is part of the comparison', async () => {
+  const { manifestProblem } = await import('../../src/github/depchange.ts');
+  const exports = (first: string, second: string) => JSON.stringify({ '.': { [first]: `./${first}.js`, [second]: `./${second}.js` } });
+  const withExports = (text: string, order: string) => text.replace('"scripts"', `"exports": ${order},\n  "scripts"`);
+  const before = withExports(pkg(), exports('import', 'default'));
+  assert.equal(manifestProblem('package.json', before, withExports(BUMP, exports('import', 'default'))), null);
+  assert.match(String(manifestProblem('package.json', before, withExports(BUMP, exports('default', 'import')))), /exports/);
+  const reordered = json({ version: PKG.version, ...JSON.parse(BUMP) });
+  assert.match(String(manifestProblem('package.json', pkg(), reordered)), /key order/);
+});
+
+test('deps: package manager config files and dependency file names match whatever their case', async () => {
+  const { evaluate } = await policy();
+  const empty = config({ risk: { high: [], maxLowLines: 400, maxLowFiles: 25 } });
+  const high = [
+    '.yarnrc.yml',
+    'web/.yarnrc.yml',
+    '.yarnrc',
+    'web/.yarnrc',
+    'bunfig.toml',
+    'web/bunfig.toml',
+    'pnpm-workspace.yaml',
+    'web/pnpm-workspace.yaml',
+    '.pnpmfile.cjs',
+    'web/.pnpmfile.cjs',
+    '.NPMRC',
+    'web/.Npmrc',
+    '.Cargo/config.toml',
+    'NPM-SHRINKWRAP.JSON',
+    '.AgentKit/Deps.json',
+    'WEB/Package-Lock.json',
+    'web/cargo.LOCK',
+    'PACKAGE-LOCK.JSON',
+    'cargo.lock',
+    'Package.json',
+    'web/CARGO.TOML',
+  ];
+  for (const path of high) {
+    const r = evaluate(input({ config: empty, files: [{ path, additions: 1, deletions: 0, status: 'modified' }] }));
+    assert.equal(r.tier, 'high', `${path}: ${r.reasons.join('; ')}`);
+  }
+});
+
 test('deps: npm registry specs are semver versions, ranges and dist-tags; a tarball name is not', async () => {
   const { manifestProblem } = await import('../../src/github/depchange.ts');
   const spec = (s: string) => manifestProblem('package.json', pkg(), pkg({ dependencies: { leftpad: s, express: '^4.18.0' } }));
@@ -784,6 +827,14 @@ test('pr-policy: under the default rules a nested manifest that is not dependenc
     const x = await runPolicy([{ path: 'tools/package.json', status, base: pkg(), head: pkg() }]);
     highRisk(x);
   }
+});
+
+test('pr-policy: a manifest or lockfile whose name differs only in case is never exempt', async () => {
+  const x = await runPolicy([{ path: 'Package.json', base: pkg(), head: BUMP }]);
+  highRisk(x);
+  assert.match(x.summary, /Package\.json/);
+  const lock = await runPolicy([{ path: 'Package-Lock.json', base: LOCK, head: LOCK_BUMP }]);
+  highRisk(lock);
 });
 
 // ---- pr status and pr create ----

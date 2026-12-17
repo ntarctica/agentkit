@@ -3,7 +3,7 @@
 import type { ContributorFacts } from './contributor.ts';
 import { contributorRule } from './contributor.ts';
 import type { DepChange } from './depchange.ts';
-import { isManifest, ROOT_LOCKFILES } from './depchange.ts';
+import { dependencyFile, ROOT_LOCKFILES } from './depchange.ts';
 import { matchesAny } from './glob.ts';
 
 export interface PrConfig {
@@ -95,7 +95,13 @@ export const ALWAYS_HIGH = [
   '**/npm-shrinkwrap.json',
   '*/**/package-lock.json',
   '*/**/Cargo.lock',
+  '**/.yarnrc.yml',
+  '**/.yarnrc',
+  '**/bunfig.toml',
+  '**/pnpm-workspace.yaml',
+  '**/.pnpmfile.cjs',
 ];
+const ALWAYS_HIGH_LOWER = ALWAYS_HIGH.map((p) => p.toLowerCase());
 // Harness and policy: the files an agent could change to switch off its own checks. They wait for a person
 // even in yolo mode, and CODEOWNERS covers them.
 export const YOLO_PROTECTED = [
@@ -156,6 +162,8 @@ function parentDirs(patterns: readonly string[]): Set<string> {
 
 export const protects = (path: string, patterns: readonly string[]): boolean =>
   matchesAny(path, patterns) || parentDirs(patterns).has(path);
+// ALWAYS_HIGH matches whatever the case: on a case-insensitive file system `.NPMRC` is `.npmrc`.
+export const alwaysHigh = (path: string): boolean => protects(path.toLowerCase(), ALWAYS_HIGH_LOWER);
 const RECORD = /<!--\s*agentkit-review\s+(\{.*?\})\s*-->/s;
 
 export const DEFAULT_CONFIG: PrConfig = {
@@ -246,11 +254,11 @@ export function riskTier(input: Pick<PolicyInput, 'files' | 'labels' | 'body' | 
 } {
   const { files, labels, config, deps } = input;
   const reasons: string[] = [];
-  const high = [...config.risk.high, ...ALWAYS_HIGH];
-  const never = [...ALWAYS_HIGH, ...YOLO_PROTECTED, ...(config.yolo?.keep ?? [])];
-  const exempt = new Set((deps?.exempt ?? []).filter((p) => !protects(p, never)));
+  const never = [...YOLO_PROTECTED, ...(config.yolo?.keep ?? [])];
+  const exempt = new Set((deps?.exempt ?? []).filter((p) => !alwaysHigh(p) && !protects(p, never)));
   // A manifest at any depth, test fixtures included, is high risk unless the dependency check exempts it.
-  const risky = files.filter((f) => !exempt.has(f.path) && (protects(f.path, high) || isManifest(f.path))).map((f) => f.path);
+  const high = (p: string) => protects(p, config.risk.high) || alwaysHigh(p) || dependencyFile(p);
+  const risky = files.filter((f) => !exempt.has(f.path) && high(f.path)).map((f) => f.path);
   if (risky.length)
     reasons.push(`high-risk paths: ${risky.slice(0, 5).join(', ')}${risky.length > 5 ? ` and ${risky.length - 5} more` : ''}`);
   const counted = files.filter((f) => !(exempt.has(f.path) && ROOT_LOCKFILES.includes(f.path)));
@@ -322,8 +330,8 @@ export function evaluate(input: PolicyInput): PolicyResult {
   const reasons = newcomer ? [...risk.reasons, newcomer.reason] : risk.reasons;
   const tier = newcomer ? 'high' : risk.tier;
   const yolo = yoloState(input.yoloUntil, input.now);
-  const protectedPaths = [...YOLO_PROTECTED, ...ALWAYS_HIGH, ...(input.config.yolo?.keep ?? [])];
-  const touched = input.files.filter((f) => protects(f.path, protectedPaths)).map((f) => f.path);
+  const protectedPaths = [...YOLO_PROTECTED, ...(input.config.yolo?.keep ?? [])];
+  const touched = input.files.filter((f) => alwaysHigh(f.path) || protects(f.path, protectedPaths)).map((f) => f.path);
   const merge: PolicyResult['merge'] = !newcomer && (tier === 'low' || (yolo.active && touched.length === 0)) ? 'auto' : 'human';
 
   if (!TITLE.test(input.title)) {

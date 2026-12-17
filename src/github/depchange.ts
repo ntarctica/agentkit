@@ -55,19 +55,14 @@ export type Reader = (path: string, side: Side) => Promise<string>;
 type Obj = Record<string, unknown>;
 
 const base = (path: string) => path.slice(path.lastIndexOf('/') + 1);
-export const isManifest = (path: string) => base(path) === 'package.json' || base(path) === 'Cargo.toml';
+const MANIFESTS = ['package.json', 'Cargo.toml'];
+// Names match whatever their case: a case-insensitive file system reads `Package.json` as `package.json`.
+export const isManifest = (path: string) => MANIFESTS.some((m) => m.toLowerCase() === base(path).toLowerCase());
+const isLockfile = (path: string) => ROOT_LOCKFILES.some((l) => l.toLowerCase() === base(path).toLowerCase());
+// Manifests at any depth, and lockfiles other than the root ones the audit reads: high risk unless exempt.
+export const dependencyFile = (path: string) => isManifest(path) || (isLockfile(path) && !ROOT_LOCKFILES.includes(path));
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-function equal(a: unknown, b: unknown): boolean {
-  if (Array.isArray(a) || Array.isArray(b)) {
-    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => equal(x, b[i]));
-  }
-  if (isObj(a) && isObj(b)) {
-    const ka = Object.keys(a);
-    return ka.length === Object.keys(b).length && ka.every((k) => Object.hasOwn(b, k) && equal(a[k], b[k]));
-  }
-  return a === b;
-}
 
 // JSON.parse keeps the last of duplicate keys and makes `__proto__` an own key; either can hide a change from a
 // reader or a tool that parses differently. Scans valid JSON only (parse first).
@@ -149,8 +144,14 @@ function registrySpec(cargo: boolean, spec: unknown): boolean {
   return isObj(spec) && Object.keys(spec).every((k) => CARGO_KEYS.has(k));
 }
 
-const changedKeys = (a: Obj, b: Obj) =>
-  [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => !Object.hasOwn(a, k) || !Object.hasOwn(b, k) || !equal(a[k], b[k]));
+// Key order counts outside the dependency tables: `exports` and `imports` conditions match in order.
+function otherChange(a: Obj, b: Obj): string | null {
+  if (JSON.stringify(a) === JSON.stringify(b)) return null;
+  const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(
+    (k) => !Object.hasOwn(a, k) || !Object.hasOwn(b, k) || JSON.stringify(a[k]) !== JSON.stringify(b[k]),
+  );
+  return keys.length ? `${keys.slice(0, 5).join(', ')} changed` : 'key order changed';
+}
 
 // Why a manifest change is not dependency-only, or null when it is.
 export function manifestProblem(path: string, before: string, after: string): string | null {
@@ -164,21 +165,19 @@ export function manifestProblem(path: string, before: string, after: string): st
     return `does not parse: ${(e as Error).message}`;
   }
   const [ta, tb] = cargo ? [cargoTables(a), cargoTables(b)] : [npmTables(a), npmTables(b)];
-  const other = changedKeys(a, b);
-  if (other.length) return `${other.slice(0, 5).join(', ')} changed`;
+  const other = otherChange(a, b);
+  if (other) return other;
   for (const [label, table] of tb) {
     if (!isObj(table)) return `${label} is not a table`;
     const old = ta.get(label);
     const prev = isObj(old) ? old : {};
     for (const [name, spec] of Object.entries(table)) {
-      if (Object.hasOwn(prev, name) && equal(prev[name], spec)) continue;
+      if (Object.hasOwn(prev, name) && same(prev[name], spec)) continue;
       if (!registrySpec(cargo, spec)) return `${label}.${name} is not a registry spec`;
     }
   }
   return null;
 }
-
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 // npm: every new or changed `packages` entry other than the root project resolves to the npm registry. A local
 // folder entry (no node_modules/ in its key) may change but not appear.
@@ -284,6 +283,10 @@ export async function depChange(files: PrFile[], read: Reader): Promise<DepChang
     if (tarballs.length) problems.push(`tarballs added or changed: ${tarballs.slice(0, 3).join(', ')}`);
   }
   for (const f of [...manifests, ...locks]) {
+    if (!MANIFESTS.includes(base(f.path)) && !ROOT_LOCKFILES.includes(f.path)) {
+      problems.push(`${f.path}: name differs in case from ${MANIFESTS.join(' or ')}`);
+      continue;
+    }
     // Added, removed, renamed or mode-changed: never exempt.
     if (f.status !== 'modified') {
       problems.push(`${f.path} is ${f.status ?? 'changed'}`);

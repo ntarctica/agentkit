@@ -36,3 +36,8 @@
 **/npm-shrinkwrap.json @ntarctica
 /*/**/package-lock.json @ntarctica
 /*/**/Cargo.lock @ntarctica
+**/.yarnrc.yml @ntarctica
+**/.yarnrc @ntarctica
+**/bunfig.toml @ntarctica
+**/pnpm-workspace.yaml @ntarctica
+**/.pnpmfile.cjs @ntarctica
