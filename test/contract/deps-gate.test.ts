@@ -11,7 +11,7 @@ test('a tarball file name is a local file spec: check and the guard reject it', 
     await writeNpm(dir, { evil: spec }, { evil: '1.0.0' });
     const r = await deps(dir, 'check');
     assert.equal(r.status, 1, spec);
-    assert.match(r.stderr, new RegExp(`evil \\(dependencies\\): "${spec.replace(/\./g, '\\.')}" is not a registry package`), spec);
+    assert.ok(r.stderr.includes(`evil (dependencies): "${spec}" is not a registry package`), `${spec}: ${r.stderr}`);
     assert.equal(await bash(dir, `npm i ${spec} --package-lock-only --ignore-scripts`), 'deny', spec);
   }
   await put(dir, 'package.json', json({ name: 'p', dependencies: {} }));
