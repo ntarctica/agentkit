@@ -1,10 +1,11 @@
 # Managed by agentkit. Do not edit.
 name: agentkit policy
 
-# Every PR event and review: pr-policy reads the title, description, labels, review record and approvals.
+# Every PR event and review: pr-policy reads the title, description, labels, assignees, review record and approvals.
+# Assignees name the contributor of a bot PR, so (un)assigning changes the verdict.
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled, assigned, unassigned]
   pull_request_review:
     types: [submitted, dismissed]
 

@@ -7,15 +7,16 @@ import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import { subprocessEnv } from '../eval/agents.ts';
 import type { Client } from './api.ts';
-import { client, GitHubError, listAll } from './api.ts';
+import { client, GitHubError, listAll, userToken } from './api.ts';
 import { installationToken } from './app.ts';
+import type { ApiPullPeople } from './contributor.ts';
+import { prCreateVerdict, pullPeople, withContributors } from './contributor.ts';
 import type { PrConfig, PrFile, PrReview } from './policy.ts';
 import {
   DEFAULT_CONFIG,
   evaluate,
   missingSections,
   parseDay,
-  riskTier,
   SELF_HOSTED_PROTECTED,
   YOLO_MAX_DAYS,
   yoloKeep,
@@ -84,17 +85,6 @@ export async function loadConfig(dir: string): Promise<PrConfig> {
 
 const botLogin = (cfg: PrConfig) => (cfg.bot?.slug ? `${cfg.bot.slug}[bot]` : '');
 
-async function userToken(): Promise<string> {
-  const env = process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN;
-  if (env) return env;
-  try {
-    const { stdout } = await execFileP('gh', ['auth', 'token']);
-    return stdout.trim();
-  } catch {
-    throw new Error('no GitHub token for you: run `gh auth login` or set GH_TOKEN');
-  }
-}
-
 // ---- github token ----
 
 export async function token(dir: string): Promise<number> {
@@ -158,13 +148,11 @@ export async function prCreate(dir: string, opts: { title?: string; bodyFile?: s
   }
   const cfg = await loadConfig(dir);
   const files = await changedFiles(dir);
-  const { tier, reasons } = riskTier({ files, labels: [], body, config: cfg });
-
   const repo = await detectRepo(dir);
   const tok = await installationToken(repo.owner, repo.name);
   await pushBranch(dir, repo, branch, tok);
   const gh = client(tok);
-  const { data: pr } = await gh.request<{ number: number; html_url: string; node_id: string }>(
+  const { data: pr } = await gh.request<ApiPullPeople & { number: number; html_url: string; node_id: string }>(
     'POST',
     `/repos/${repo.owner}/${repo.name}/pulls`,
     {
@@ -175,7 +163,9 @@ export async function prCreate(dir: string, opts: { title?: string; bodyFile?: s
       draft: opts.draft === true,
     },
   );
-  await gh.request('POST', `/repos/${repo.owner}/${repo.name}/issues/${pr.number}/labels`, { labels: [`risk:${tier}`] });
+  const input = { title: opts.title, body, files, botLogin: botLogin(cfg), config: cfg };
+  const { label, tier, reasons } = await prCreateVerdict(gh, repo.owner, repo.name, pr, input);
+  await gh.request('POST', `/repos/${repo.owner}/${repo.name}/issues/${pr.number}/labels`, { labels: [`risk:${label}`] });
   console.log(pr.html_url);
   if (tier === 'low') {
     await gh.graphql(
@@ -185,7 +175,7 @@ export async function prCreate(dir: string, opts: { title?: string; bodyFile?: s
     console.log('low risk: auto-merge enabled (squash); it merges when every required check passes');
   } else {
     console.log(
-      `high risk (${reasons.join('; ')}): needs your approval; merge it yourself after approving. With yolo on, pr-policy enables auto-merge unless protected paths changed.`,
+      `high risk (${reasons.join('; ')}): needs your approval; merge it yourself after approving. With yolo on, pr-policy enables auto-merge unless protected paths changed or the contributor rule applies.`,
     );
   }
   return 0;
@@ -263,13 +253,12 @@ export async function prAssets(dir: string, files: string[], opts: { pr?: string
 
 // ---- policy (CI) ----
 
-interface ApiPull {
+interface ApiPull extends ApiPullPeople {
   number: number;
   node_id: string;
   title: string;
   body: string | null;
   labels: Array<{ name: string }>;
-  user: { login: string };
   head: { sha: string };
 }
 
@@ -308,7 +297,7 @@ async function pullFacts(gh: Client, owner: string, name: string, n: number, cfg
       .filter((r) => r.user)
       .map((r) => ({ login: r.user?.login ?? '', type: r.user?.type ?? 'User', state: r.state }) as PrReview),
     botLogin: botLogin(cfg),
-    author: pr.user.login,
+    ...pullPeople(pr),
     config: cfg,
     nodeId: pr.node_id,
     headSha: pr.head.sha,
@@ -396,7 +385,7 @@ async function prPolicyVerdict(
   statuses: boolean,
 ): Promise<number> {
   // The workflow passes the repository variable set by `agentkit yolo`; a PR cannot change it.
-  const result = evaluate({ ...facts, yoloUntil: process.env.AGENTKIT_YOLO_UNTIL });
+  const result = evaluate({ ...(await withContributors(gh, owner, name, facts)), yoloUntil: process.env.AGENTKIT_YOLO_UNTIL });
   const lines = [
     '## pr-policy',
     '',
@@ -439,7 +428,8 @@ export async function prStatus(dir: string, opts: { pr?: string }): Promise<numb
   const repo = await detectRepo(dir);
   const gh = client(await installationToken(repo.owner, repo.name));
   const n = await prNumber(gh, repo, dir, opts.pr);
-  const result = evaluate(await pullFacts(gh, repo.owner, repo.name, n, await loadConfig(dir)));
+  const facts = await pullFacts(gh, repo.owner, repo.name, n, await loadConfig(dir));
+  const result = evaluate(await withContributors(gh, repo.owner, repo.name, facts));
   console.log(`#${n}: ${result.tier} risk${result.reasons.length ? ` (${result.reasons.join('; ')})` : ''}`);
   for (const f of result.failures) console.log(`  - ${f}`);
   if (result.ok) console.log('  policy: ok');

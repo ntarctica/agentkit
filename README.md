@@ -1,6 +1,6 @@
 # agentkit
 
-Syncs an agent development harness into projects: instructions, workflows, deterministic gates, CI. Runs model × harness evals. Writes one HTML page that explains each project.
+Syncs an agent development harness into projects: instructions, workflows, deterministic gates, CI. Runs model × harness evals.
 
 ## Install
 
@@ -15,7 +15,6 @@ cd ~/src/agentkit && mise install && npm install && npm link
 agentkit init ~/src/project     # managed files + project-owned stubs
 agentkit sync ~/src/project     # re-render after agentkit changes
 agentkit verify                 # exit 1 on drift (CI runs this)
-agentkit tour                   # write .agentkit/tour.html
 ```
 
 After `init`: implement `verbs/*`, fill in `.agentkit/project.md`, set toolchain in `mise.toml`, run `agentkit sync`.
@@ -33,7 +32,7 @@ Agents, hooks, CI and evals call `verbs/{fmt,check,test,contract,audit,build,run
 
 ## Workflow
 
-`brief` → `architecture` (human approval) → `acceptance` (human approval) → `execute`. Migrations: `characterize` → `architecture` → `acceptance` → `migrate`. Definitions: `kit/workflows/`.
+`plan` (human approval when high risk) → `execute` → `ship`, which runs `review`. Migrations: `migrate`. After a bad session, or monthly when you run it: `retro`. Definitions: `kit/workflows/`.
 
 ## Gates
 
@@ -67,6 +66,14 @@ Code owners are what make high risk enforceable. A PR runs the CI workflow from 
 
 `agentkit yolo 7d` (or `agentkit yolo 2026-12-06`) lets high-risk PRs merge themselves when checks pass, until the end of that day (UTC, at most 30 days ahead). PRs that touch protected paths still wait for you. `agentkit yolo` shows the state; `agentkit yolo off` ends it. The command sets the repository variable `AGENTKIT_YOLO_UNTIL` with your `gh` login; `pr-policy` reads it and enables auto-merge. Add project-specific paths that must stay gated to `"yolo": {"keep": [...]}` in `.agentkit/pr.json`. Open PRs pick up a change on their next `pr-policy` run.
 
+### New and returning contributors
+
+In a repository with 50 or more merged PRs, `pr-policy` checks who the PR is for: its author, or for a bot PR its assignees. `agentkit pr create` assigns the person whose `gh` login it runs under; if that fails it warns and the contributor is unknown. A person is new with fewer than 3 merged PRs in the repository (authored, or bot PRs assigned to them) and returning when their latest merged PR is more than 90 days old. For a new, returning or unknown contributor who is not an owner, the PR is high risk, yolo does not apply, it needs an approval from an owner other than the contributor, and "Brief and design" needs a `Catch-up:` line. Owners are the user logins in `owners` in `.agentkit/pr.json`. When it names none, a personal repository's owner is the owner. When it names only teams, or none in a repository owned by an organization, an approval from any person other than the contributor counts, because the workflow token cannot read team membership; while the contributor is unknown, no approval counts. List users in `owners` to require their approval. If GitHub search cannot be read or reports incomplete results, the `pr-policy` status is an error. `pr create` sets `risk:high` only from the diff; the contributor rule decides whether it enables auto-merge.
+
+The assignee catches mistakes, not deliberate misuse: the agent could assign someone else.
+
+Bot PRs merged before this rule have no assignee. A person who ships only through the bot counts as new until three PRs assigned to them have merged. Assigning their earlier merged bot PRs to them fixes this.
+
 Limit: the agent can still reach your own `gh` login on the same machine. Deny rules stop accidental approvals and merges, not deliberate misuse. Full separation needs an agent environment without your token.
 
 ## Dependencies
@@ -76,17 +83,6 @@ Limit: the agent can still reach your own `gh` login on the same machine. Deny r
 ## Code shape
 
 `.agentkit/shape.json` (project-owned) sets line limits per file: source 500, test 1000 by default. `node .agentkit/bin/shape.ts check` runs in the pre-commit hook, the Stop hook and CI. `init` (run by `agentkit init`) records files already over the limit as a baseline; they may shrink but not grow, and `tighten` records smaller sizes. Only the user edits `shape.json`. Function size and complexity use the language linters: `agentkit init` writes a `clippy.toml` (80 lines, complexity 15, 6 arguments) for Cargo projects, and `agentkit status` warns when `clippy::too_many_lines`, `clippy::cognitive_complexity` or Biome `noExcessiveCognitiveComplexity` are not enabled.
-
-## Architecture
-
-Each project can carry a system map in `.agentkit/architecture.json`: parts (apps, services, agents, stores, jobs, external systems, people), the links between them, walk-through flows, decisions with code evidence and cited sources, and up to five stories. The `map` workflow drafts a first map; the `architecture` workflow updates it with each design change. Files that belong to no part show as drift warnings in `agentkit status`.
-
-## Project tour
-
-`agentkit tour` writes one self-contained HTML page for the project in the current directory: stories first, then the system picture, decisions, hard problems, review debates and flows, grounded in code evidence and the project's records (hard problems, merged PRs and their review records). It starts no server.
-
-- `--out <file>`: write to this path. Default `.agentkit/tour.html`.
-- `--proposed`: build the page from `.agentkit/architecture.proposed.json` instead of the current map, to review a proposal before it is committed.
 
 ## Evals
 

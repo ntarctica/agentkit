@@ -38,7 +38,7 @@ test('pr-policy runs from its own workflow on every PR event and review', async 
   const { code, policy } = await workflows();
   assert.equal(
     on(policy),
-    '  pull_request:\n    types: [opened, edited, synchronize, reopened, labeled, unlabeled]\n  pull_request_review:\n    types: [submitted, dismissed]\n',
+    '  pull_request:\n    types: [opened, edited, synchronize, reopened, labeled, unlabeled, assigned, unassigned]\n  pull_request_review:\n    types: [submitted, dismissed]\n',
   );
   assert.deepEqual(jobs(policy), ['policy']);
   assert.doesNotMatch(ciJob(policy, 'policy'), /\n {4}if:/, 'never skipped');

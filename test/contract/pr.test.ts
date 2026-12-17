@@ -122,6 +122,8 @@ async function fakeGitHub(extra: Handler = () => undefined) {
       if (r.method === 'POST' && r.path === `/repos/${OWNER_REPO}/pulls`)
         return send(201, { number: 12, html_url: `https://github.com/${OWNER_REPO}/pull/12`, node_id: 'PR_node12' });
       if (r.method === 'POST' && r.path === `/repos/${OWNER_REPO}/issues/12/labels`) return send(200, []);
+      // Contributor history: no merged PRs, so the repository is not established and the contributor rule is off.
+      if (r.method === 'GET' && r.path === '/search/issues') return send(200, { total_count: 0, incomplete_results: false, items: [] });
       if (r.method === 'POST' && r.path === '/graphql')
         return send(200, { data: { enablePullRequestAutoMerge: { pullRequest: { number: 12 } } } });
       if (r.method === 'PUT' && r.path.startsWith(`/repos/${OWNER_REPO}/contents/`)) return send(201, { content: { path: r.path } });
@@ -377,7 +379,8 @@ async function prCreate(change: Record<string, string>, body = BODY) {
   const dir = await repoWithBranch(change);
   const bodyFile = join(dir, '.git', 'PR_BODY.md');
   await writeFile(bodyFile, body);
-  const env = { AGENTKIT_GITHUB_API: gh.api, AGENTKIT_CONFIG_DIR: config, AGENTKIT_GITHUB_REPO: OWNER_REPO };
+  // GH_TOKEN: pr create looks up its user; without it the real `gh` login would reach the fake server.
+  const env = { AGENTKIT_GITHUB_API: gh.api, AGENTKIT_CONFIG_DIR: config, AGENTKIT_GITHUB_REPO: OWNER_REPO, GH_TOKEN: 'user-token' };
   const r = await cli(['pr', 'create', '--title', 'feat(app): change things', '--body-file', bodyFile], { cwd: dir, env });
   await gh.close();
   return { r, gh, dir };
