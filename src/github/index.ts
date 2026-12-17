@@ -182,7 +182,7 @@ export async function prCreate(dir: string, opts: { title?: string; bodyFile?: s
     console.log('low risk: auto-merge enabled (squash); it merges when every required check passes');
   } else {
     console.log(
-      `high risk (${reasons.join('; ')}): needs your approval; merge it yourself after approving. With yolo on, pr-policy enables auto-merge unless protected paths changed.`,
+      `high risk (${reasons.join('; ')}): needs your approval; merge it yourself after approving. With yolo on, pr-policy enables auto-merge unless protected paths changed or the contributor rule applies.`,
     );
   }
   return 0;

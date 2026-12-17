@@ -29,10 +29,12 @@ export interface ContributorVerdict {
 
 const lower = (s: string) => s.toLowerCase();
 
-// The PR author; for a bot-authored PR, its assignees. Empty means unknown.
+const isBot = (login: string) => login.endsWith('[bot]');
+
+// The PR author; for a PR by any bot (the configured one, Dependabot, ...), its assignees who are people. Empty means unknown.
 export function contributorsOf(author: string | undefined, assignees: string[] | undefined, botLogin: string): string[] {
-  if (author && lower(author) !== lower(botLogin)) return [author];
-  return assignees ?? [];
+  if (author && !isBot(author) && lower(author) !== lower(botLogin)) return [author];
+  return (assignees ?? []).filter((a) => !isBot(a));
 }
 
 // User logins named in pr.json owners ("@login"; "@org/team" entries are teams).
@@ -162,5 +164,7 @@ export async function withContributors<T extends { author?: string; assignees?: 
   facts: T,
 ): Promise<T & { contributors: ContributorFacts }> {
   const logins = contributorsOf(facts.author, facts.assignees, facts.botLogin);
-  return { ...facts, contributors: await contributorFacts(gh, owner, name, logins, facts.botLogin) };
+  // A project may not name its bot in pr.json; the bot that opened this PR is then the one whose PRs count.
+  const bot = facts.botLogin || (facts.author && isBot(facts.author) ? facts.author : '');
+  return { ...facts, contributors: await contributorFacts(gh, owner, name, logins, bot) };
 }

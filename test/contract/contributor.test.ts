@@ -162,6 +162,13 @@ test('contributor: a bot PR with no assignee is unknown and treated as new', asy
   assert.ok(flagged(absent));
 });
 
+test('contributor: a PR by any bot is judged by its assignees who are people, even when pr.json names no bot', async () => {
+  const { contributorsOf } = await import('../../src/github/contributor.ts');
+  assert.deepEqual(contributorsOf('dependabot[bot]', ['carol', 'other[bot]'], ''), ['carol']);
+  assert.deepEqual(contributorsOf('dependabot[bot]', [], BOT), []);
+  assert.deepEqual(contributorsOf('carol', ['dave'], ''), ['carol']);
+});
+
 test('contributor: with several assignees the strictest standing applies', async () => {
   const { evaluate } = await policy();
   const r = evaluate(input({ assignees: ['dave', 'erin'] }));
@@ -450,6 +457,13 @@ test('pr-policy: in a repository with 49 merged PRs a new contributor passes, wi
   assert.equal(r.status, 0, r.stderr + summary);
   assert.equal(statuses.at(-1)?.state, 'success', summary);
   assert.equal(gh.searches().length, 0);
+});
+
+test('pr-policy: a PR by a bot that pr.json does not name gets a verdict, not an error', async () => {
+  const { r, summary, statuses } = await runPolicy(ESTABLISHED, { user: { login: 'dependabot[bot]' }, assignees: [] }, []);
+  assert.equal(r.status, 0, r.stderr + summary);
+  assert.equal(statuses.at(-1)?.state, 'failure');
+  assert.match(summary, /unknown/);
 });
 
 test('pr-policy: counts bot PRs assigned to a person as theirs', async () => {
