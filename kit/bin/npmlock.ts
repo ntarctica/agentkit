@@ -58,6 +58,11 @@ export function check(root: string, cfg: DepsConfig | null): CheckResult {
     if (stale.size) errors.push(`package-lock.json out of sync with package.json: ${[...stale].sort().join(', ')}; run \`npm install\``);
     for (const e of lockEntries(lock)) errors.push(...entryErrors(root, e));
     errors.push(...swapped(lock.packages, [{ dir: '', manifest: pkg }, ...members]));
+    for (const [key, e] of Object.entries(lock.packages)) {
+      if (e.link && (typeof e.resolved !== 'string' || !inside(root, e.resolved))) {
+        errors.push(`package-lock.json ${key}: link target ${JSON.stringify(e.resolved)} is outside the repository`);
+      }
+    }
   }
   return { errors, manifest: true };
 }

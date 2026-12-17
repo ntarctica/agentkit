@@ -591,6 +591,14 @@ test('f6: check rejects a direct dependency swapped through name, in the root an
   assert.equal(transitive.status, 0, transitive.stderr);
 });
 
+test('f7: check rejects a link entry whose target is outside the repository', async () => {
+  const dir = await project();
+  await writeLock(dir, {}, { 'node_modules/x': { resolved: '../outside', link: true } });
+  const r = await deps(dir, 'check');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /node_modules\/x.*outside the repository/);
+});
+
 // ---- guard ----
 
 test('guard denies installing a package that is not allowlisted and allows it once listed', async () => {
