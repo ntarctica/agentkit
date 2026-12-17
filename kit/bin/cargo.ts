@@ -103,6 +103,23 @@ export function allDeps(root: string): Array<CargoDep & { manifest: string }> {
   return out;
 }
 
+// Package names of workspace members and of path dependencies inside the repository, followed transitively.
+function localCrates(root: string): Set<string> {
+  const names = new Set<string>();
+  const queue = manifests(root);
+  const seen = new Set<string>();
+  for (let m = queue.shift(); m !== undefined; m = queue.shift()) {
+    if (seen.has(m) || !existsSync(m)) continue;
+    seen.add(m);
+    const doc = parseFile(root, m);
+    if (isTable(doc.package) && typeof doc.package.name === 'string') names.add(doc.package.name);
+    for (const d of depsOf(root, dirname(m), doc)) {
+      if (d.source === 'path' && !d.outside) queue.push(join(resolve(dirname(m), d.detail), 'Cargo.toml'));
+    }
+  }
+  return names;
+}
+
 export function seed(root: string): string[] {
   return [
     ...new Set(
@@ -130,9 +147,11 @@ export function check(root: string, cfg: DepsConfig | null): CheckResult {
   if (!existsSync(join(root, 'Cargo.toml'))) return { errors: [], manifest: false };
   let deps: Array<CargoDep & { manifest: string }>;
   let lock: ReturnType<typeof lockPackages>;
+  let local: Set<string>;
   try {
     deps = allDeps(root);
     lock = lockPackages(root);
+    local = localCrates(root);
   } catch (e) {
     if (e instanceof ManifestError) return { errors: [e.message], manifest: true };
     throw e;
@@ -152,9 +171,11 @@ export function check(root: string, cfg: DepsConfig | null): CheckResult {
   }
 
   for (const p of lock ?? []) {
-    // Packages without a source are workspace members or path dependencies, checked above.
-    if (p.source === undefined) continue;
     const id = `Cargo.lock ${p.name}@${p.version}`;
+    if (p.source === undefined) {
+      if (!local.has(p.name)) errors.push(`${id}: no source, and not a workspace member or path dependency in the repository`);
+      continue;
+    }
     if (!CRATES_IO.test(p.source)) errors.push(`${id}: source "${p.source}" is not crates.io`);
     else if (!p.checksum) errors.push(`${id}: no checksum; run \`cargo update --workspace\``);
   }
