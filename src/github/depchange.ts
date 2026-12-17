@@ -32,6 +32,10 @@ const PARTIAL = `v?${XR}(?:\\.${XR}(?:\\.${XR}(?:-${IDS})?(?:\\+${IDS})?)?)?`;
 const COMPARATOR = new RegExp(`^(?:[~^]|[<>]=?|=)?${PARTIAL}$`);
 const HYPHEN = new RegExp(`^=?${PARTIAL} - =?${PARTIAL}$`);
 const DIST_TAG = /^[a-z][a-z0-9-]*$/i;
+// A lockfile can point a dependency at a tarball committed in the same PR.
+const TARBALL = /\.(?:tgz|tar\.gz|tar)$/i;
+const NPM_REGISTRY = 'https://registry.npmjs.org/';
+const CRATES_IO = ['registry+https://github.com/rust-lang/crates.io-index', 'sparse+https://index.crates.io/'];
 
 function npmRegistrySpec(spec: string): boolean {
   if (DIST_TAG.test(spec)) return true;
@@ -174,25 +178,76 @@ export function manifestProblem(path: string, before: string, after: string): st
   return null;
 }
 
-// Null when the PR changes no manifest and no root lockfile. Content is read only when a manifest changed.
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+// npm: every new or changed `packages` entry other than the root project resolves to the npm registry. A local
+// folder entry (no node_modules/ in its key) may change but not appear.
+function npmLockProblem(before: string, after: string): string | null {
+  const a = parseJson(before).packages;
+  const b = parseJson(after).packages;
+  if (!isObj(b)) return 'has no packages (lockfileVersion 2 or 3 required)';
+  const prev = isObj(a) ? a : {};
+  for (const [key, entry] of Object.entries(b)) {
+    if (key === '' || (Object.hasOwn(prev, key) && same(prev[key], entry))) continue;
+    if (!isObj(entry)) return `${key} is not an object`;
+    const resolved = entry.resolved;
+    if (!/(^|\/)node_modules\//.test(key)) {
+      if (!Object.hasOwn(prev, key) || resolved !== undefined || entry.link !== undefined) return `${key} is a new or linked local entry`;
+    } else if (typeof resolved !== 'string' || !resolved.startsWith(NPM_REGISTRY)) {
+      return `${key} does not resolve to ${NPM_REGISTRY}`;
+    }
+  }
+  return null;
+}
+
+// Cargo: every new or changed package comes from crates.io; one without a source (a workspace member) must
+// already exist by name.
+function cargoLockProblem(before: string, after: string): string | null {
+  const pkgs = (doc: Obj) => (Array.isArray(doc.package) ? doc.package.filter(isObj) : []);
+  const a = pkgs(parseCargo(before));
+  const old = new Set(a.map((p) => JSON.stringify(p)));
+  const names = new Set(a.map((p) => p.name));
+  for (const p of pkgs(parseCargo(after))) {
+    if (old.has(JSON.stringify(p))) continue;
+    if (p.source === undefined) {
+      if (!names.has(p.name)) return `${String(p.name)} is new and has no source`;
+    } else if (!CRATES_IO.includes(String(p.source))) return `${String(p.name)} comes from ${String(p.source)}`;
+  }
+  return null;
+}
+
+async function fileProblem(f: PrFile, read: Reader): Promise<string | null> {
+  try {
+    const [before, after] = [await read(f.path, 'base'), await read(f.path, 'head')];
+    try {
+      if (isManifest(f.path)) return manifestProblem(f.path, before, after);
+      return f.path === 'Cargo.lock' ? cargoLockProblem(before, after) : npmLockProblem(before, after);
+    } catch (e) {
+      return `does not parse: ${(e as Error).message}`;
+    }
+  } catch (e) {
+    return `could not read (${(e as Error).message})`;
+  }
+}
+
+// Null when the PR changes no manifest and no root lockfile. Content is read only for those files.
 export async function depChange(files: PrFile[], read: Reader): Promise<DepChange | null> {
   const manifests = files.filter((f) => isManifest(f.path));
   const locks = files.filter((f) => ROOT_LOCKFILES.includes(f.path));
   if (!manifests.length && !locks.length) return null;
   const problems: string[] = [];
+  if (locks.length) {
+    const tarballs = files.filter((f) => f.status !== 'removed' && TARBALL.test(f.path)).map((f) => f.path);
+    if (tarballs.length) problems.push(`tarballs added or changed: ${tarballs.slice(0, 3).join(', ')}`);
+  }
   for (const f of [...manifests, ...locks]) {
     // Added, removed, renamed or mode-changed: never exempt.
     if (f.status !== 'modified') {
       problems.push(`${f.path} is ${f.status ?? 'changed'}`);
       continue;
     }
-    if (!isManifest(f.path)) continue;
-    try {
-      const problem = manifestProblem(f.path, await read(f.path, 'base'), await read(f.path, 'head'));
-      if (problem) problems.push(`${f.path}: ${problem}`);
-    } catch (e) {
-      problems.push(`${f.path}: could not read (${(e as Error).message})`);
-    }
+    const problem = await fileProblem(f, read);
+    if (problem) problems.push(`${f.path}: ${problem}`);
   }
   if (problems.length) return { exempt: [], reason: `not dependency-only: ${problems.slice(0, 3).join('; ')}` };
   return { exempt: [...manifests, ...locks].map((f) => f.path), reason: DEP_ONLY };
@@ -219,14 +274,35 @@ export async function remoteDepChange(
       });
     return mergeBase;
   };
-  const read: Reader = async (path, side) => {
-    const ref = await sha(side);
-    const { data } = await gh.request<{ encoding?: string; content?: string }>(
-      'GET',
-      `${repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${ref}`,
-    );
+  const decode = (data: { encoding?: string; content?: string } | null) => {
     if (data?.encoding !== 'base64' || typeof data.content !== 'string') throw new Error('GitHub returned no file content');
     return Buffer.from(data.content, 'base64').toString('utf8');
+  };
+  const blob = async (id: string) =>
+    decode((await gh.request<{ encoding?: string; content?: string }>('GET', `${repo}/git/blobs/${id}`)).data);
+  // The contents API returns no content over 1 MB and fails over 100 MB; the git blobs API reads both.
+  const read: Reader = async (path, side) => {
+    const ref = await sha(side);
+    try {
+      const { data } = await gh.request<{ encoding?: string; content?: string; sha?: string }>(
+        'GET',
+        `${repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${ref}`,
+      );
+      if (data?.encoding === 'none' && typeof data.sha === 'string') return await blob(data.sha);
+      return decode(data);
+    } catch (e) {
+      // Only root files have their blob in the root tree; lockfiles the audit reads are all at the root.
+      if (path.includes('/')) throw e;
+      const { data } = await gh.request<{ tree?: Array<{ path?: string; type?: string; sha?: string }> }>(
+        'GET',
+        `${repo}/git/trees/${ref}`,
+      );
+      const id = data?.tree?.find((t) => t.path === path && t.type === 'blob')?.sha;
+      if (!id) throw e;
+      return blob(id).catch(() => {
+        throw e;
+      });
+    }
   };
   try {
     return await depChange(files, read);

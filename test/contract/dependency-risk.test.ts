@@ -314,15 +314,23 @@ interface Change {
   base?: string; // content at the merge base
   head?: string; // content at the head
   lines?: number; // additions; default 1
+  large?: boolean; // the contents API returns no content (over 1 MB), only the blob sha
+  broken?: boolean; // the contents API fails (over 100 MB answers 403)
+}
+
+interface Opts {
+  blobs?: boolean; // the git blobs API answers; default true
 }
 
 // The PR's files and their content at the merge base and head. Content left out is a 404, like GitHub.
-function pullRoutes(changes: Change[]) {
+function pullRoutes(changes: Change[], opts: Opts = {}) {
   const at: Record<string, Record<string, string>> = { [MERGE_BASE]: {}, [HEAD_SHA]: {} };
   for (const c of changes) {
     if (c.base !== undefined) at[MERGE_BASE][c.previous ?? c.path] = c.base;
     if (c.head !== undefined) at[HEAD_SHA][c.path] = c.head;
   }
+  const blobId = (ref: string, path: string) => `${ref.slice(0, 4)}${Buffer.from(path).toString('hex')}`;
+  const blobs = new Map(Object.entries(at).flatMap(([ref, files]) => Object.entries(files).map(([p, c]) => [blobId(ref, p), c])));
   const contents = `/repos/${OWNER_REPO}/contents/`;
   return (q: Req): [number, unknown] | undefined => {
     if (q.path === `/repos/${OWNER_REPO}/pulls/5`)
@@ -355,10 +363,29 @@ function pullRoutes(changes: Change[]) {
     if (q.path === `/repos/${OWNER_REPO}/compare/${BASE_TIP}...${HEAD_SHA}`)
       return [200, { merge_base_commit: { sha: MERGE_BASE }, status: 'ahead' }];
     if (q.method === 'GET' && q.path.startsWith(contents)) {
-      const file = at[q.search.get('ref') ?? '']?.[q.path.slice(contents.length)];
+      const ref = q.search.get('ref') ?? '';
+      const path = q.path.slice(contents.length);
+      const file = at[ref]?.[path];
+      const change = changes.find((c) => c.path === path);
+      if (change?.broken) return [403, { message: 'This API returns blobs up to 100 MB in size' }];
       if (file === undefined) return [404, { message: 'Not Found' }];
+      if (change?.large) return [200, { type: 'file', encoding: 'none', content: '', size: file.length, sha: blobId(ref, path) }];
       return [200, { type: 'file', encoding: 'base64', content: Buffer.from(file).toString('base64') }];
     }
+    const tree = /^\/repos\/acme\/shop\/git\/trees\/(\w+)$/.exec(q.path);
+    if (tree && at[tree[1]])
+      return [
+        200,
+        {
+          truncated: false,
+          tree: Object.keys(at[tree[1]])
+            .filter((p) => !p.includes('/'))
+            .map((p) => ({ path: p, type: 'blob', sha: blobId(tree[1], p) })),
+        },
+      ];
+    const blob = /^\/repos\/acme\/shop\/git\/blobs\/(\w+)$/.exec(q.path);
+    if (blob && opts.blobs !== false && blobs.has(blob[1]))
+      return [200, { encoding: 'base64', content: Buffer.from(blobs.get(blob[1]) ?? '').toString('base64') }];
     if (q.method === 'POST' && q.path === `/repos/${OWNER_REPO}/statuses/${HEAD_SHA}`) return [201, {}];
     if (q.method === 'GET' && q.path === '/search/issues') return [200, { total_count: 3, incomplete_results: false, items: [] }];
     if (q.path === '/graphql') return [200, { data: { enablePullRequestAutoMerge: { pullRequest: { number: 5 } } } }];
@@ -375,8 +402,8 @@ async function repo(prJson: Json = config()): Promise<string> {
   return dir;
 }
 
-async function runPolicy(changes: Change[], prJson?: Json) {
-  const gh = await fakeGitHub(pullRoutes(changes));
+async function runPolicy(changes: Change[], prJson?: Json, opts?: Opts) {
+  const gh = await fakeGitHub(pullRoutes(changes, opts));
   try {
     const dir = await repo(prJson);
     const event = join(dir, '.git', 'event.json');
@@ -403,10 +430,47 @@ const highRisk = (x: { last?: Json; log: string }) => {
   assert.match(x.log, /Risk tier: \*\*high\*\*/);
 };
 
-const npmBump = (over: Partial<Change> = {}): Change[] => [
-  { path: 'package.json', base: pkg(), head: BUMP, ...over },
-  { path: 'package-lock.json', lines: 3000 },
-];
+const REGISTRY = 'https://registry.npmjs.org';
+const entry = (name: string, version: string, resolved: string | null = `${REGISTRY}/${name}/-/${name}-${version}.tgz`) => ({
+  version,
+  ...(resolved === null ? {} : { resolved }),
+  integrity: `sha512-${name}${version}`,
+});
+const lock = (packages: Json = {}) =>
+  json({
+    name: 'shop',
+    version: '1.0.0',
+    lockfileVersion: 3,
+    requires: true,
+    packages: {
+      '': { name: 'shop', version: '1.0.0', dependencies: { leftpad: '^1.0.0', express: '^4.18.0' } },
+      'node_modules/express': entry('express', '4.18.0'),
+      'node_modules/leftpad': entry('leftpad', '1.0.0'),
+      ...packages,
+    },
+  });
+const LOCK = lock();
+const LOCK_BUMP = lock({ 'node_modules/leftpad': entry('leftpad', '1.1.0') });
+const npmLock = (head = LOCK_BUMP, over: Partial<Change> = {}): Change => ({
+  path: 'package-lock.json',
+  lines: 3000,
+  base: LOCK,
+  head,
+  ...over,
+});
+
+const npmBump = (over: Partial<Change> = {}): Change[] => [{ path: 'package.json', base: pkg(), head: BUMP, ...over }, npmLock()];
+
+const CRATES = 'registry+https://github.com/rust-lang/crates.io-index';
+const cargoLock = (pkgs: Array<[string, string, string?]>) =>
+  `version = 3\n${pkgs
+    .map(([name, version, source]) => `\n[[package]]\nname = "${name}"\nversion = "${version}"\n${source ? `source = "${source}"\n` : ''}`)
+    .join('')}`;
+const CARGO_LOCK = cargoLock([
+  ['shop', '0.1.0'],
+  ['serde', '1.0.100', CRATES],
+  ['libc', '0.2.100', CRATES],
+]);
 
 test('pr-policy: a registry bump in package.json and the root lockfile is low risk, read at the merge base and head', async () => {
   const x = await runPolicy(npmBump());
@@ -414,16 +478,83 @@ test('pr-policy: a registry bump in package.json and the root lockfile is low ri
   lowRisk(x);
   assert.match(x.summary, new RegExp(EXEMPT.replace(/[.;]/g, '\\$&')));
   const refs = new Set(x.gh.contents().map((q) => `${q.path.split('/contents/')[1]}@${q.search.get('ref')}`));
-  assert.deepEqual(refs, new Set([`package.json@${MERGE_BASE}`, `package.json@${HEAD_SHA}`]));
+  const both = (p: string) => [`${p}@${MERGE_BASE}`, `${p}@${HEAD_SHA}`];
+  assert.deepEqual(refs, new Set([...both('package.json'), ...both('package-lock.json')]));
 });
 
-test('pr-policy: a root lockfile change with no manifest change is low risk and reads no content', async () => {
-  const x = await runPolicy([
-    { path: 'package-lock.json', lines: 3000 },
-    { path: 'Cargo.lock', lines: 50 },
+test('pr-policy: a root lockfile change with no manifest change is low risk and reads only the lockfiles', async () => {
+  const cargo = cargoLock([
+    ['shop', '0.1.0'],
+    ['serde', '1.0.200', CRATES],
+    ['libc', '0.2.100', CRATES],
   ]);
+  const x = await runPolicy([npmLock(), { path: 'Cargo.lock', lines: 50, base: CARGO_LOCK, head: cargo }]);
   lowRisk(x);
-  assert.equal(x.gh.contents().length, 0);
+  const read = new Set(x.gh.contents().map((q) => q.path.split('/contents/')[1]));
+  assert.deepEqual(read, new Set(['package-lock.json', 'Cargo.lock']));
+});
+
+test('pr-policy: a lockfile entry resolved anywhere but the npm registry is high risk', async () => {
+  const heads = [
+    lock({ 'node_modules/leftpad': entry('leftpad', '1.0.0', 'file:vendor/evil.tgz') }),
+    lock({ 'node_modules/leftpad': entry('leftpad', '1.1.0', 'https://evil.example/leftpad-1.1.0.tgz') }),
+    lock({ 'node_modules/leftpad': entry('leftpad', '1.1.0', 'https://registry.npmjs.org.evil.example/leftpad.tgz') }),
+    lock({ 'node_modules/evil': entry('evil', '1.0.0', null) }),
+    lock({ 'node_modules/evil': { version: '1.0.0', resolved: 'vendor/evil', link: true } }),
+    lock({ vendor: { version: '1.0.0' } }),
+  ];
+  for (const head of heads) {
+    const x = await runPolicy([npmLock(head)]);
+    highRisk(x);
+    assert.match(x.summary, /package-lock\.json: .*(leftpad|evil|vendor)/, head);
+  }
+});
+
+test('pr-policy: a lockfile change beside an added or changed tarball is high risk', async () => {
+  for (const tarball of ['vendor/evil.tgz', 'vendor/EVIL.TGZ', 'evil-1.0.0.tar.gz', 'a/b/evil.Tar']) {
+    for (const status of ['added', 'modified']) {
+      const x = await runPolicy([npmLock(), { path: tarball, status, lines: 1 }]);
+      highRisk(x);
+      assert.match(x.summary, new RegExp(tarball.replace(/[.]/g, '\\.')), `${tarball} ${status}`);
+    }
+  }
+});
+
+test('pr-policy: a Cargo.lock package from another source, or a new one without a source, is high risk', async () => {
+  const heads = [
+    cargoLock([
+      ['shop', '0.1.0'],
+      ['serde', '1.0.100', 'git+https://github.com/x/serde#abc'],
+      ['libc', '0.2.100', CRATES],
+    ]),
+    cargoLock([
+      ['shop', '0.1.0'],
+      ['serde', '1.0.100', CRATES],
+      ['libc', '0.2.100', CRATES],
+      ['evil', '0.1.0'],
+    ]),
+    cargoLock([
+      ['shop', '0.1.0'],
+      ['serde', '1.0.100', 'registry+https://evil.example/index'],
+      ['libc', '0.2.100', CRATES],
+    ]),
+  ];
+  for (const head of heads) {
+    const x = await runPolicy([{ path: 'Cargo.lock', lines: 10, base: CARGO_LOCK, head }]);
+    highRisk(x);
+    assert.match(x.summary, /Cargo\.lock: .*(serde|evil)/, head);
+  }
+});
+
+test('pr-policy: a lockfile too large for the contents API is read through the git blobs API', async () => {
+  const large = await runPolicy([npmLock(LOCK_BUMP, { large: true })]);
+  lowRisk(large);
+  const broken = await runPolicy([npmLock(LOCK_BUMP, { broken: true })]);
+  lowRisk(broken);
+  assert.ok(broken.gh.requests.some((q) => q.path.includes('/git/blobs/')));
+  const none = await runPolicy([npmLock(LOCK_BUMP, { broken: true })], undefined, { blobs: false });
+  highRisk(none);
+  assert.match(none.summary, /package-lock\.json: could not read/);
 });
 
 test('pr-policy: root lockfile lines count when the change is not dependency-only', async () => {
@@ -506,9 +637,14 @@ test('pr-policy: a manifest that does not parse is high risk', async () => {
 
 test('pr-policy: a Cargo registry bump, including a target table, is low risk', async () => {
   const head = CARGO.replace('1.0.100', '1.0.200').replace('"1.30"', '"1.31"').replace('0.2.100', '0.2.150');
+  const lockHead = cargoLock([
+    ['shop', '0.1.0'],
+    ['serde', '1.0.200', CRATES],
+    ['libc', '0.2.150', CRATES],
+  ]);
   const x = await runPolicy([
     { path: 'Cargo.toml', base: CARGO, head },
-    { path: 'Cargo.lock', lines: 2000 },
+    { path: 'Cargo.lock', lines: 2000, base: CARGO_LOCK, head: lockHead },
   ]);
   lowRisk(x);
 });
@@ -604,7 +740,7 @@ async function prCreate(headPkg: string) {
   try {
     const dir = await repo();
     await put(dir, 'package.json', pkg());
-    await put(dir, 'package-lock.json', json({ name: 'shop', lockfileVersion: 3, packages: {} }));
+    await put(dir, 'package-lock.json', LOCK);
     git(dir, 'add', '-A');
     git(dir, 'commit', '-qm', 'chore: add manifest');
     const origin = await mkdtemp(join(tmpdir(), 'agentkit-deprisk-origin-'));
@@ -614,8 +750,7 @@ async function prCreate(headPkg: string) {
     git(dir, 'push', '-q', 'origin', 'main');
     git(dir, 'checkout', '-qb', 'build/bump');
     await put(dir, 'package.json', headPkg);
-    const lock = { name: 'shop', lockfileVersion: 3, packages: Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`p${i}`, {}])) };
-    await put(dir, 'package-lock.json', json(lock));
+    await put(dir, 'package-lock.json', LOCK_BUMP);
     git(dir, 'commit', '-qam', 'build(deps): bump leftpad');
     const bodyFile = join(dir, '.git', 'PR_BODY.md');
     await writeFile(bodyFile, BODY);
