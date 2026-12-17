@@ -379,7 +379,8 @@ async function prCreate(change: Record<string, string>, body = BODY) {
   const dir = await repoWithBranch(change);
   const bodyFile = join(dir, '.git', 'PR_BODY.md');
   await writeFile(bodyFile, body);
-  const env = { AGENTKIT_GITHUB_API: gh.api, AGENTKIT_CONFIG_DIR: config, AGENTKIT_GITHUB_REPO: OWNER_REPO };
+  // GH_TOKEN: pr create looks up its user; without it the real `gh` login would reach the fake server.
+  const env = { AGENTKIT_GITHUB_API: gh.api, AGENTKIT_CONFIG_DIR: config, AGENTKIT_GITHUB_REPO: OWNER_REPO, GH_TOKEN: 'user-token' };
   const r = await cli(['pr', 'create', '--title', 'feat(app): change things', '--body-file', bodyFile], { cwd: dir, env });
   await gh.close();
   return { r, gh, dir };
