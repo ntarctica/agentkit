@@ -34,3 +34,13 @@ export function matches(path: string, glob: string): boolean {
 }
 
 export const matchesAny = (path: string, globs: readonly string[]): boolean => globs.some((g) => matches(path, g));
+
+// The one form for every protected-path comparison: NFKC, lower case, long s and the Kelvin sign folded. A
+// case-variant or lookalike name then compares equal to the name it imitates, as a case-insensitive file system
+// or a careless reader would take it.
+export const pathKey = (path: string): string =>
+  path
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/\u017f/g, 's')
+    .replace(/\u212a/g, 'k');

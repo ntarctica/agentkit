@@ -11,6 +11,7 @@ import { client, GitHubError, listAll, userToken } from './api.ts';
 import { installationToken } from './app.ts';
 import type { ApiPullPeople } from './contributor.ts';
 import { prCreateVerdict, pullPeople, withContributors } from './contributor.ts';
+import { localDepChange, remoteDepChange } from './depread.ts';
 import type { PrConfig, PrFile, PrReview } from './policy.ts';
 import {
   DEFAULT_CONFIG,
@@ -163,7 +164,8 @@ export async function prCreate(dir: string, opts: { title?: string; bodyFile?: s
       draft: opts.draft === true,
     },
   );
-  const input = { title: opts.title, body, files, botLogin: botLogin(cfg), config: cfg };
+  const deps = await localDepChange(dir, `origin/${BASE}`, files);
+  const input = { title: opts.title, body, files, botLogin: botLogin(cfg), config: cfg, deps };
   const { label, tier, reasons } = await prCreateVerdict(gh, repo.owner, repo.name, pr, input);
   await gh.request('POST', `/repos/${repo.owner}/${repo.name}/issues/${pr.number}/labels`, { labels: [`risk:${label}`] });
   console.log(pr.html_url);
@@ -259,6 +261,7 @@ interface ApiPull extends ApiPullPeople {
   title: string;
   body: string | null;
   labels: Array<{ name: string }>;
+  base: NonNullable<ApiPullPeople['base']> & { sha: string };
   head: { sha: string };
 }
 
@@ -288,11 +291,13 @@ async function pullFacts(gh: Client, owner: string, name: string, n: number, cfg
     gh,
     `/repos/${owner}/${name}/pulls/${n}/reviews`,
   );
+  const prFiles = toPrFiles(files);
   return {
     title: pr.title,
     body: pr.body ?? '',
     labels: pr.labels.map((l) => l.name),
-    files: toPrFiles(files),
+    files: prFiles,
+    deps: await remoteDepChange(gh, owner, name, pr, prFiles),
     reviews: reviews
       .filter((r) => r.user)
       .map((r) => ({ login: r.user?.login ?? '', type: r.user?.type ?? 'User', state: r.state }) as PrReview),

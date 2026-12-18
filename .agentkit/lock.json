@@ -56,14 +56,14 @@
     ".githooks/commit-msg": "08f66ff3c8cdf6300c7883270c7e97589b75a5259846de467c672173eaf6bd86",
     ".githooks/pre-commit": "8bcc1d6b8e3e69719aed96e8577458ab16ca5fb09b1e371a4b52753c50633bb7",
     ".githooks/pre-push": "0f746f1f34d522f690b4e673f632cf676f47c53349302962b75ede9236af0c7b",
-    ".github/CODEOWNERS": "0218eb370e0b11002c9cde46d3e929086c4f91b8bffb7f1adfa82ddfd874cf14",
+    ".github/CODEOWNERS": "cfbff19401bad9a4cb503ab57d4b08cb79dcf9fa0a305da4a97f9ceaf49bb4a2",
     ".github/ISSUE_TEMPLATE/brief.md": "8e1ca5a41aff64d35096a6aafed28b9cd1a46bc3595e3587daa5702389e006eb",
     ".github/pull_request_template.md": "28b0a84888d329d8fcab6540128df35528fa3f61ecbd6eda19557b45615192ea",
     ".github/workflows/agentkit-full.yml": "79a4ce3a3ccd05da48435b068622b37bb28c1be3f92b8f9eba57f70878db322f",
     ".github/workflows/agentkit-policy.yml": "0d2db8e1b54d7f6532426a75d19cc1acbaa338eba1ddfc1ad1e29412e883157f",
     ".github/workflows/agentkit.yml": "834340593448470eba624ab8d7aa30caabcc8a2374e2210f393c1187689a4a1b",
     ".vale.ini": "b546da9ecd32124697dbfa674b843d1dd4d691d0de5af0438ca0dbaaf6bd11f6",
-    "AGENTS.md": "bea7c56a06406c5b3c9d229c8062c6e8cbef7255b90bf90727b2beb128675575",
+    "AGENTS.md": "45b8fff4c8213c5bf1839513b1e46aef831d0105b1f1c6383ab2aaf7b176c705",
     "CLAUDE.md": "5e9ea065653254e4cf740a859a7b0c4ecb0d3cf3a25b58a400e420c663ebe78d"
   },
   "kit": {

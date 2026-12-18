@@ -236,7 +236,7 @@ export async function prCreateVerdict(
   owner: string,
   name: string,
   pr: ApiPullPeople & { number: number },
-  input: { title: string; body: string; files: PolicyInput['files']; botLogin: string; config: PrConfig },
+  input: { title: string; body: string; files: PolicyInput['files']; botLogin: string; config: PrConfig; deps?: PolicyInput['deps'] },
 ) {
   const label = riskTier({ ...input, labels: [] }).tier;
   const assignee = await assignRequester(gh, owner, name, pr.number);
