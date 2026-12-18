@@ -20,8 +20,9 @@
     ".agentkit/bin/osv.ts": "28ddb1ff4c57c87d6d95ff1ae3c8fab464073a532bb379114f5eb34a7b2aff3f",
     ".agentkit/bin/package.json": "5a065fe7d8eab2a582f428e11c2ea63aaf70607a54f69cfd5c711b5c53d91b32",
     ".agentkit/bin/rules.ts": "aa7f5e66add803b00fcc9f9bb9797724a8f409d0d8c07bc0ebe7ddb1f785b0ce",
-    ".agentkit/bin/shape.ts": "ddf7c408bb5b52be17d96374cf2ea7fbc0f7cc2833ab9566d11e13bd97eba455",
+    ".agentkit/bin/shape.ts": "a5151a612b72f3403df284afe4d0d8ea9bd2a5ba84294ac1a322f76279f096ce",
     ".agentkit/bin/shell.ts": "134da8735008c1aef3399be28666974640f20273378c6246eb8718055581f28a",
+    ".agentkit/bin/synced.ts": "44bf237b7b17e14857a5b748f353a1d2b28304a8790814bd36339242e45e41fb",
     ".agentkit/bin/toml.ts": "6b69161afbc7d5fa49e6b7c567469371f2bbf865b46ad1420bb58d4ce0a01603",
     ".agentkit/bin/verify.ts": "4078ee89584d0ffbdcadb64f92061650ea007f6688c572e0a851738f6b61d6ea",
     ".agentkit/hooks/post-edit.sh": "09f852b3faee22edacc37d3cc18822de7190df33939867b874799599d1bd1960",
@@ -54,20 +55,21 @@
     ".claude/skills/review/SKILL.md": "8aeafffbd1f587c445427a763c32a1d0f3d01fa382fa9cea75ae3b6dc69f47fc",
     ".claude/skills/ship/SKILL.md": "1c5ed0a69ebe11cfc1654edc0f57a5e8f6183a4cb6f839e052e04117bc4669d9",
     ".githooks/commit-msg": "08f66ff3c8cdf6300c7883270c7e97589b75a5259846de467c672173eaf6bd86",
-    ".githooks/pre-commit": "8bcc1d6b8e3e69719aed96e8577458ab16ca5fb09b1e371a4b52753c50633bb7",
+    ".githooks/pre-commit": "c1318130781cf3d77342ea218ef029555cd82e1375fea1c071e8e35f4f30a34a",
     ".githooks/pre-push": "0f746f1f34d522f690b4e673f632cf676f47c53349302962b75ede9236af0c7b",
     ".github/CODEOWNERS": "cfbff19401bad9a4cb503ab57d4b08cb79dcf9fa0a305da4a97f9ceaf49bb4a2",
     ".github/ISSUE_TEMPLATE/brief.md": "8e1ca5a41aff64d35096a6aafed28b9cd1a46bc3595e3587daa5702389e006eb",
     ".github/pull_request_template.md": "28b0a84888d329d8fcab6540128df35528fa3f61ecbd6eda19557b45615192ea",
-    ".github/workflows/agentkit-full.yml": "79a4ce3a3ccd05da48435b068622b37bb28c1be3f92b8f9eba57f70878db322f",
-    ".github/workflows/agentkit-policy.yml": "0d2db8e1b54d7f6532426a75d19cc1acbaa338eba1ddfc1ad1e29412e883157f",
-    ".github/workflows/agentkit.yml": "834340593448470eba624ab8d7aa30caabcc8a2374e2210f393c1187689a4a1b",
+    ".github/workflows/agentkit-full.yml": "118f1db6eb55c600537384a10420d5922e88182b34fda8233c8769512d75104c",
+    ".github/workflows/agentkit-policy.yml": "79be8d9bf0896eb74633fc82255e90eb85acb93eb6f6f07a043c8c81ac760980",
+    ".github/workflows/agentkit.yml": "2fe36faf17ccd6326a23a6e03d14c1a26baef2e28c76d6dcb0863083b523694c",
     ".vale.ini": "b546da9ecd32124697dbfa674b843d1dd4d691d0de5af0438ca0dbaaf6bd11f6",
     "AGENTS.md": "45b8fff4c8213c5bf1839513b1e46aef831d0105b1f1c6383ab2aaf7b176c705",
     "CLAUDE.md": "5e9ea065653254e4cf740a859a7b0c4ecb0d3cf3a25b58a400e420c663ebe78d"
   },
+  "inputs": "71eb717e713915165254afb835c0b0c7dccbd4d331e8c66bbec8db773b8b6248",
   "kit": {
-    "sha": "8191a0afc36d8f674ec86f7160b545a3a9bbf192",
+    "sha": "90b28adc7fb6eda30cfcb4a32395a7ac4cd56990",
     "version": "0.1.0"
   }
 }

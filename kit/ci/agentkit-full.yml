@@ -29,6 +29,14 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: hashFiles('Cargo.lock') != ''
         continue-on-error: true
+      # From the lockfile, checked first: this job starts beside `checks`, not after it. Install scripts stay off, as in the add
+      # sequence; a project that needs one runs it in its verbs.
+      - name: npm dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            mise x node@lts -- node .agentkit/bin/deps.ts check
+            npm ci --ignore-scripts --no-audit --no-fund
+          fi
       - name: verbs/contract
         run: |
           if grep -q 'agentkit: unimplemented' verbs/contract; then

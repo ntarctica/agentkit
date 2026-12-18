@@ -28,8 +28,21 @@ interface ShapeConfig {
 
 const defaults = (): ShapeConfig => ({
   maxLines: { source: 500, test: 1000 },
-  include: ['**/*.rs', '**/*.ts', '**/*.tsx', '**/*.jsx', '**/*.js', '**/*.mjs', '**/*.cjs', '**/*.mts', '**/*.cts', '**/*.py', '**/*.go'],
-  tests: ['**/test/**', '**/tests/**', '**/*.test.*', '**/*.spec.*', '**/*_test.*'],
+  include: [
+    '**/*.rs',
+    '**/*.ts',
+    '**/*.tsx',
+    '**/*.jsx',
+    '**/*.js',
+    '**/*.mjs',
+    '**/*.cjs',
+    '**/*.mts',
+    '**/*.cts',
+    '**/*.py',
+    '**/*.go',
+    '**/*.swift',
+  ],
+  tests: ['**/test/**', '**/tests/**', '**/Tests/**', '**/*.test.*', '**/*.spec.*', '**/*_test.*', '**/*Tests.swift'],
   exclude: [],
   baseline: {},
 });

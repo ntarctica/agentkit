@@ -3,7 +3,7 @@
 // uses the human's own token because it changes repository security settings.
 import { execFile } from 'node:child_process';
 import { access, appendFile, readFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { subprocessEnv } from '../eval/agents.ts';
 import type { Client } from './api.ts';
@@ -235,7 +235,7 @@ export async function prAssets(dir: string, files: string[], opts: { pr?: string
   for (const f of files) {
     const name = basename(f);
     const path = `pr-${n}/${name}`;
-    const content = (await readFile(join(dir, f))).toString('base64');
+    const content = (await readFile(resolve(dir, f))).toString('base64');
     const existing = await gh.request<{ sha?: string }>(
       'GET',
       `/repos/${repo.owner}/${repo.name}/contents/${path}?ref=${ASSETS_BRANCH}`,
