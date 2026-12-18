@@ -35,8 +35,9 @@ deps() {
   fi
 }
 
-# Dependency policy, independent of project verbs. Offline.
-if [ -f package.json ] || [ -f Cargo.toml ]; then
+# Dependency policy, independent of project verbs. Offline. Runs when the root or any tracked directory has a
+# manifest: nested manifests outside the workspace are an error even without a root manifest.
+if [ -f package.json ] || [ -f Cargo.toml ] || git ls-files -- '*package.json' '*Cargo.toml' ':!:.agentkit/**' 2>/dev/null | grep -q .; then
   deps check || exit 1
 fi
 

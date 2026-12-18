@@ -1,7 +1,7 @@
 #!/bin/sh
 # Managed by agentkit. Do not edit.
-# Claude Code PreToolUse hook (Bash): deny installs and package runs outside .agentkit/deps.json.
-# Accelerator only. The gate is `deps.ts check` in git hooks and CI.
+# Claude Code PreToolUse hook (Bash): deny lockfile-changing installs that would run scripts, non-registry
+# sources and global installs. Accelerator only. The gate is `deps.ts check` and `deps.ts audit`.
 cd "${CLAUDE_PROJECT_DIR:-$(dirname "$0")/../..}" || exit 0
 
 if command -v node >/dev/null 2>&1; then

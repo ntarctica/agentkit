@@ -11,11 +11,14 @@ export interface TomlTable {
 export class TomlError extends Error {}
 
 const isTable = (v: TomlValue | undefined): v is TomlTable => typeof v === 'object' && v !== null && !Array.isArray(v);
+// Tables have no prototype: a key such as __proto__, constructor or toString is an ordinary own key, and a
+// [__proto__] header cannot reach Object.prototype.
+const newTable = (): TomlTable => Object.create(null) as TomlTable;
 const BARE = /[A-Za-z0-9_-]/;
 
 export function parseToml(src: string): TomlTable {
   let i = 0;
-  const root: TomlTable = {};
+  const root = newTable();
   let current = root;
 
   const line = () => src.slice(0, i).split('\n').length;
@@ -50,7 +53,7 @@ export function parseToml(src: string): TomlTable {
   const escapeSeq = (): string => {
     const c = src[i++];
     const map: Record<string, string> = { b: '\b', t: '\t', n: '\n', f: '\f', r: '\r', '"': '"', '\\': '\\', e: '\x1b' };
-    if (c in map) return map[c];
+    if (Object.hasOwn(map, c)) return map[c];
     if (c === 'u' || c === 'U') {
       const len = c === 'u' ? 4 : 8;
       const hex = src.slice(i, i + len);
@@ -182,7 +185,7 @@ export function parseToml(src: string): TomlTable {
     }
     if (src[i] === '{') {
       i++;
-      const table: TomlTable = {};
+      const table = newTable();
       blank();
       if (src[i] === '}') {
         i++;
@@ -217,7 +220,7 @@ export function parseToml(src: string): TomlTable {
     let t = table;
     for (const seg of path) {
       const v = t[seg];
-      if (v === undefined) t = t[seg] = {};
+      if (v === undefined) t = t[seg] = newTable();
       else if (isTable(v)) t = v;
       else if (Array.isArray(v) && isTable(v[v.length - 1])) t = v[v.length - 1] as TomlTable;
       else fail(`key "${seg}" is not a table`);
@@ -228,7 +231,7 @@ export function parseToml(src: string): TomlTable {
   function assign(table: TomlTable, path: string[], v: TomlValue): void {
     const t = descend(table, path.slice(0, -1));
     const last = path[path.length - 1];
-    if (last in t) fail(`duplicate key "${path.join('.')}"`);
+    if (Object.hasOwn(t, last)) fail(`duplicate key "${path.join('.')}"`);
     t[last] = v;
   }
 
@@ -250,7 +253,7 @@ export function parseToml(src: string): TomlTable {
         if (existing !== undefined && !Array.isArray(existing)) fail(`key "${path.join('.')}" is not an array of tables`);
         const list: TomlValue[] = (existing as TomlValue[] | undefined) ?? [];
         parent[last] = list;
-        const t: TomlTable = {};
+        const t = newTable();
         list.push(t);
         current = t;
       } else {

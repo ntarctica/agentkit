@@ -82,16 +82,17 @@ async function writeNpm(
 }
 
 interface DepsJson {
-  npm: { allow: string[] };
+  npm?: { allow: string[] };
   minReleaseAgeDays: number;
   exceptions: Array<Record<string, string>>;
 }
 
 const readDeps = async (dir: string): Promise<DepsJson> => JSON.parse(await read(dir, '.agentkit/deps.json'));
 const writeDeps = (dir: string, cfg: DepsJson) => writeFile(join(dir, '.agentkit/deps.json'), json(cfg));
+// The allowlist is no longer read. Writing it checks that configs from that era still load.
 const allow = async (dir: string, ...names: string[]) => {
   const cfg = await readDeps(dir);
-  await writeDeps(dir, { ...cfg, npm: { allow: [...cfg.npm.allow, ...names].sort() } });
+  await writeDeps(dir, { ...cfg, npm: { allow: [...(cfg.npm?.allow ?? []), ...names].sort() } });
 };
 
 async function project(): Promise<string> {
@@ -100,9 +101,16 @@ async function project(): Promise<string> {
   return dir;
 }
 
-// Fake OSV (POST /osv/v1/querybatch) and npm registry (GET /npm/<name>).
+// Fake OSV (POST /osv/v1/querybatch), npm registry (GET /npm/<name>) and downloads API (GET /downloads/...).
+// `bundles`: name@version -> bundleDependencies in the registry's version document.
 async function fakeServices(
-  cfg: { vulns?: Record<string, string[]>; times?: Record<string, string>; integrity?: Record<string, string>; absent?: string[] } = {},
+  cfg: {
+    vulns?: Record<string, string[]>;
+    times?: Record<string, string>;
+    integrity?: Record<string, string>;
+    absent?: string[];
+    bundles?: Record<string, string[]>;
+  } = {},
 ) {
   let registryGets = 0;
   const requested: string[] = [];
@@ -124,6 +132,10 @@ async function fakeServices(
         res.end(JSON.stringify({ results }));
         return;
       }
+      if (req.method === 'GET' && url.startsWith('/downloads/point/last-week/')) {
+        res.end(JSON.stringify({ downloads: 1_000_000 }));
+        return;
+      }
       if (req.method === 'GET' && url.startsWith('/npm/')) {
         registryGets++;
         const name = decodeURIComponent(url.slice('/npm/'.length));
@@ -137,9 +149,15 @@ async function fakeServices(
         const versions: Record<string, unknown> = {};
         for (const v of ['1.0.0', '1.3.0', '2.0.0']) {
           time[v] = cfg.times?.[`${name}@${v}`] ?? '2020-01-01T00:00:00.000Z';
-          versions[v] = { name, version: v, dist: { integrity: cfg.integrity?.[`${name}@${v}`] ?? integrityOf(name, v) } };
+          const bundleDependencies = cfg.bundles?.[`${name}@${v}`];
+          versions[v] = {
+            name,
+            version: v,
+            ...(bundleDependencies ? { bundleDependencies } : {}),
+            dist: { integrity: cfg.integrity?.[`${name}@${v}`] ?? integrityOf(name, v) },
+          };
         }
-        res.end(JSON.stringify({ name, time, versions }));
+        res.end(JSON.stringify({ name, time: { created: '2020-01-01T00:00:00.000Z', ...time }, versions }));
         return;
       }
       res.statusCode = 404;
@@ -149,7 +167,7 @@ async function fakeServices(
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return {
-    env: { AGENTKIT_OSV_URL: `${base}/osv`, AGENTKIT_NPM_REGISTRY: `${base}/npm` },
+    env: { AGENTKIT_OSV_URL: `${base}/osv`, AGENTKIT_NPM_REGISTRY: `${base}/npm`, AGENTKIT_NPM_DOWNLOADS: `${base}/downloads` },
     registryGets: () => registryGets,
     requested,
     osvQueries: () => osvQueries,
@@ -200,18 +218,14 @@ test('init renders deps.ts, the PreToolUse hook, deny rules, CI steps and AGENTS
   assert.match(agents, /^## Dependencies$/m);
 });
 
-test('init writes the allowlist from package.json and a working verbs/audit', async () => {
+test('init writes default deps.json and a working verbs/audit', async () => {
   const dir = await tmpProject();
   await writeFile(
     join(dir, 'package.json'),
     json({ dependencies: { zod: '^4' }, devDependencies: { '@types/node': '^26', typescript: '^7' } }),
   );
   await init(dir);
-  assert.deepEqual(await readDeps(dir), {
-    npm: { allow: ['@types/node', 'typescript', 'zod'] },
-    minReleaseAgeDays: 7,
-    exceptions: [],
-  });
+  assert.deepEqual(await readDeps(dir), { minReleaseAgeDays: 7, exceptions: [] });
   assert.ok(VERBS.includes('audit' as (typeof VERBS)[number]));
   assert.match(await read(dir, 'verbs/audit'), /node \.agentkit\/bin\/deps\.ts audit/);
   assert.equal(((await status(dir)).verbs as Record<string, string>).audit, 'implemented');
@@ -223,17 +237,19 @@ test('status reports a missing verbs/audit as missing', async () => {
   assert.equal(((await status(dir)).verbs as Record<string, string>).audit, 'missing');
 });
 
-test('deps init seeds the allowlist and refuses to overwrite', async () => {
+test('deps init writes what is missing and never overwrites', async () => {
   const dir = await project();
+  await writeDeps(dir, { minReleaseAgeDays: 3, exceptions: [] });
   const again = await deps(dir, 'init');
-  assert.equal(again.status, 1);
-  assert.match(again.stderr, /exists/);
+  assert.equal(again.status, 0, again.stderr);
+  assert.equal((await readDeps(dir)).minReleaseAgeDays, 3);
 
   await rm(join(dir, '.agentkit/deps.json'));
   await writeNpm(dir, { dependencies: { 'left-pad': '^1.3.0' } }, { 'left-pad': '1.3.0' });
   const fresh = await deps(dir, 'init');
   assert.equal(fresh.status, 0, fresh.stderr);
-  assert.deepEqual((await readDeps(dir)).npm.allow, ['left-pad']);
+  assert.deepEqual(await readDeps(dir), { minReleaseAgeDays: 7, exceptions: [] });
+  assert.match(await read(dir, '.npmrc'), /min-release-age=7/);
 });
 
 // ---- check ----
@@ -245,31 +261,16 @@ test('check passes when there is no npm manifest', async () => {
   assert.match(r.stdout, /no npm manifest/);
 });
 
-test('check fails naming each dependency that is not allowlisted, in every dependency field', async () => {
+test('check passes registry dependencies in every dependency field without an allowlist', async () => {
   const dir = await project();
   await writeNpm(
     dir,
     { dependencies: { 'left-pad': '^1.3.0' }, devDependencies: { 'is-odd': '^1.0.0' } },
     { 'left-pad': '1.3.0', 'is-odd': '1.0.0' },
   );
-  const r = await deps(dir, 'check');
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /left-pad/);
-  assert.match(r.stderr, /is-odd/);
-
-  await allow(dir, 'left-pad', 'is-odd');
   const ok = await deps(dir, 'check');
   assert.equal(ok.status, 0, ok.stderr);
   assert.match(ok.stdout, /deps: ok/);
-});
-
-test('check fails with an init hint when deps.json is missing', async () => {
-  const dir = await project();
-  await rm(join(dir, '.agentkit/deps.json'));
-  await writeNpm(dir, { dependencies: { 'left-pad': '^1.3.0' } }, { 'left-pad': '1.3.0' });
-  const r = await deps(dir, 'check');
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /node \.agentkit\/bin\/deps\.ts init/);
 });
 
 test('check fails when the lockfile is missing or out of sync with package.json', async () => {
@@ -630,7 +631,9 @@ test('f9: a package absent from the registry is a finding; bundled entries skip 
     'node_modules/left-pad/node_modules/inner': { version: '1.0.0', inBundle: true },
   };
   await writeLock(dir, { 'left-pad': '^1.3.0' }, entries);
-  const svc = await fakeServices({ absent: ['ghost', 'inner'] });
+  // The registry's left-pad@1.3.0 document lists the bundle, so the lockfile's claim holds.
+  const bundles = { 'left-pad@1.3.0': ['inner'] };
+  const svc = await fakeServices({ absent: ['ghost', 'inner'], bundles });
   try {
     const ok = await deps(dir, 'audit', { env: svc.env });
     assert.equal(ok.status, 0, ok.stderr);
@@ -643,7 +646,7 @@ test('f9: a package absent from the registry is a finding; bundled entries skip 
   } finally {
     await svc.close();
   }
-  const vuln = await fakeServices({ absent: ['inner'], vulns: { 'inner@1.0.0': ['GHSA-test-0003'] } });
+  const vuln = await fakeServices({ absent: ['inner'], vulns: { 'inner@1.0.0': ['GHSA-test-0003'] }, bundles });
   try {
     await writeLock(dir, { 'left-pad': '^1.3.0' }, entries);
     const r = await deps(dir, 'audit', { env: vuln.env });
@@ -687,25 +690,6 @@ test('f11: audit ignores the publish-time and integrity caches when CI is set', 
 
 // ---- guard ----
 
-test('guard denies installing a package that is not allowlisted and allows it once listed', async () => {
-  const dir = await project();
-  for (const cmd of [
-    'npm i left-pad',
-    'npm install --save-dev left-pad@1.3.0',
-    'npm add left-pad',
-    'pnpm add left-pad',
-    'yarn add left-pad',
-    'bun add left-pad',
-  ]) {
-    assert.equal(await decision(dir, cmd), 'deny', cmd);
-  }
-  assert.equal(await decision(dir, 'npm i @scope/thing@^2'), 'deny');
-  await allow(dir, 'left-pad', '@scope/thing');
-  for (const cmd of ['npm i left-pad', 'pnpm add -D left-pad@1.3.0', 'npm i @scope/thing@^2']) {
-    assert.equal(await decision(dir, cmd), 'allow', cmd);
-  }
-});
-
 test('guard allows lockfile installs and commands that add nothing', async () => {
   const dir = await project();
   for (const cmd of [
@@ -720,28 +704,6 @@ test('guard allows lockfile installs and commands that add nothing', async () =>
   ]) {
     assert.equal(await decision(dir, cmd), 'allow', cmd);
   }
-});
-
-test('guard denies running packages that are neither installed nor allowlisted', async () => {
-  const dir = await project();
-  for (const cmd of [
-    'npx cowsay hi',
-    'npx --yes cowsay@1 hi',
-    'npm exec -- cowsay hi',
-    'pnpm dlx cowsay',
-    'pnpx cowsay',
-    'yarn dlx cowsay',
-    'bunx cowsay',
-  ]) {
-    assert.equal(await decision(dir, cmd), 'deny', cmd);
-  }
-  await mkdir(join(dir, 'node_modules/.bin'), { recursive: true });
-  await writeFile(join(dir, 'node_modules/.bin/cowsay'), '#!/bin/sh\n');
-  await chmod(join(dir, 'node_modules/.bin/cowsay'), 0o755);
-  assert.equal(await decision(dir, 'npx cowsay hi'), 'allow');
-  assert.equal(await decision(dir, 'npx tsc --noEmit'), 'deny');
-  await allow(dir, 'tsc');
-  assert.equal(await decision(dir, 'npx tsc --noEmit'), 'allow');
 });
 
 test('guard checks every command in a chain and denies git specs and global installs', async () => {
@@ -866,9 +828,9 @@ test('audit exits 2 when advisory or registry services are unreachable', async (
   assert.match(r.stderr, /unreachable|ECONNREFUSED|fetch failed/i);
 });
 
-test('audit runs check first and fails without network on an unlisted dependency', async () => {
+test('audit runs check first and fails without network on a non-registry dependency', async () => {
   const dir = await project();
-  await writeNpm(dir, { dependencies: { 'left-pad': '^1.3.0' } }, { 'left-pad': '1.3.0' });
+  await writeNpm(dir, { dependencies: { 'left-pad': 'github:someone/left-pad' } }, { 'left-pad': '1.3.0' });
   const r = await deps(dir, 'audit', { env: { AGENTKIT_OSV_URL: DEAD_URL, AGENTKIT_NPM_REGISTRY: DEAD_URL } });
   assert.equal(r.status, 1);
   assert.match(r.stderr, /left-pad/);
@@ -881,14 +843,14 @@ async function setVerb(dir: string, verb: string, body: string): Promise<void> {
   await chmod(join(dir, 'verbs', verb), 0o755);
 }
 
-test('pre-commit and the stop gate block on a dependency that is not allowlisted', async () => {
+test('pre-commit and the stop gate block on a non-registry dependency', async () => {
   const dir = await project();
   await setVerb(dir, 'fmt', 'exit 0');
   await setVerb(dir, 'check', 'exit 0');
   assert.equal((await hook(dir, '.githooks/pre-commit')).status, 0);
   assert.equal((await hook(dir, '.agentkit/hooks/stop-gate.sh')).status, 0);
 
-  await writeNpm(dir, { dependencies: { 'left-pad': '^1.3.0' } }, { 'left-pad': '1.3.0' });
+  await writeNpm(dir, { dependencies: { 'left-pad': 'github:someone/left-pad' } }, { 'left-pad': '1.3.0' });
   const commit = await hook(dir, '.githooks/pre-commit');
   assert.equal(commit.status, 1);
   assert.match(commit.stderr, /left-pad/);

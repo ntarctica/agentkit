@@ -19,7 +19,7 @@ run() {
 
 gate=""
 status=0
-if [ -f package.json ] || [ -f Cargo.toml ]; then
+if [ -f package.json ] || [ -f Cargo.toml ] || git ls-files -- '*package.json' '*Cargo.toml' ':!:.agentkit/**' 2>/dev/null | grep -q .; then
   gate="dependency check"
   if command -v mise >/dev/null 2>&1 && [ -f mise.toml ] || command -v node >/dev/null 2>&1; then
     out=$(run node .agentkit/bin/deps.ts check 2>&1)

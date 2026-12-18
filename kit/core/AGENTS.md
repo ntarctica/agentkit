@@ -12,7 +12,7 @@ Run only these. Do not call stack tools (npm, cargo, pytest, go) directly unless
 | `verbs/check` | Fast gate: format check, lint, typecheck, unit tests. Target <60s. |
 | `verbs/test` | Full test suite. |
 | `verbs/contract` | Boundary suite: API contracts, golden fixtures, differential tests. Implementation-independent. With `CONTRACT_SHARD=k/n`, run only shard k of n. |
-| `verbs/audit` | Dependency allowlist, known vulnerabilities, release age. Needs network. |
+| `verbs/audit` | Dependency rules: known vulnerabilities, release age, trust signals, new packages. Needs network. |
 | `verbs/build` | Production build. |
 | `verbs/run` | Run locally. |
 
@@ -52,7 +52,7 @@ Plans are session-scoped. Do not commit plan files. Durable decisions go in `.ag
 | Unit | `verbs/check` | One module. No network, no real services. Fast. |
 | Integration | `verbs/test` | Real filesystem, processes, databases, services. |
 | Boundary | `verbs/contract` | Behavior seen by users and other systems. |
-| Security | `verbs/audit` | Dependencies: allowlist, advisories, release age. |
+| Security | `verbs/audit` | Dependencies: advisories, release age, trust signals, new packages. |
 
 - Test new behavior at the lowest layer that observes it.
 - A bug fix starts with a test that fails before the fix.
@@ -62,12 +62,12 @@ Plans are session-scoped. Do not commit plan files. Durable decisions go in `.ag
 ## Dependencies
 
 - Write small utilities in the project. Add a package only for substantial, hard-to-get-right functionality.
-- A package must be widely used, actively maintained and listed in `.agentkit/deps.json`: npm packages under `npm.allow`, crates under `cargo.allow`.
-- Only the user edits `.agentkit/deps.json`. To request a package, give its name, purpose, downloads, last release date and the in-project alternative.
-- npm: install from the lockfile (`npm ci`). Run packages with `npx` only when installed or allowlisted.
-- Cargo: crates.io only. No `git`, alternate `registry` or out-of-repo `path` dependencies. `cargo add` and `cargo install` follow `cargo.allow`.
-- Hooks deny `package.json` and `Cargo.toml` edits that add an unlisted dependency.
-- Audit exceptions need an ecosystem (`npm` or `cargo`), a reason and an expiry date.
+- Add or upgrade an npm package in three steps: `npm install <pkg> --package-lock-only --ignore-scripts`, then `verbs/audit`, then `npm ci`. Hooks deny other installs that change the lockfile. For a fix newer than the release-age setting, add `--min-release-age=0` to the lock-only step; the audit decides.
+- Cargo: `cargo add <crate>`, then `verbs/audit` before building. crates.io only: no `git`, alternate `registry` or out-of-repo `path` dependencies. No global installs.
+- Run packages with `npx` only when installed or in the lockfile.
+- `verbs/audit` compares the lockfile with the base branch. It rejects: a malicious package; a new advisory on a changed version; a changed version younger than `minReleaseAgeDays` (7), unless an advisory for the version in use names it as the fix; an npm upgrade that drops provenance or adds an install script; a new direct dependency younger than 90 days or under 10,000 weekly downloads.
+- On rejection, try the version the audit suggests, or write the code in the project. No person needs to approve a dependency that passes.
+- Only the human adds exceptions to `.agentkit/deps.json`: an ecosystem (`npm` or `cargo`), a reason and an expiry date.
 - Hooks and CI run `node .agentkit/bin/deps.ts check`, which needs Node from `mise.toml`. Exclude `.agentkit/` from project linters.
 
 ## Code shape
