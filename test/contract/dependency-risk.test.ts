@@ -491,7 +491,7 @@ test('pr-policy: a registry bump in package.json and the root lockfile is low ri
   const x = await runPolicy(npmBump());
   assert.equal(x.r.status, 0, x.log);
   lowRisk(x);
-  assert.match(x.summary, new RegExp(EXEMPT.replace(/[.;]/g, '\\$&')));
+  assert.ok(x.summary.includes(EXEMPT), x.summary);
   const refs = new Set(x.gh.contents().map((q) => `${q.path.split('/contents/')[1]}@${q.search.get('ref')}`));
   const both = (p: string) => [`${p}@${MERGE_BASE}`, `${p}@${HEAD_SHA}`];
   assert.deepEqual(refs, new Set([...both('package.json'), ...both('package-lock.json')]));
@@ -548,7 +548,7 @@ test('pr-policy: an added, changed or renamed tarball or node_modules file makes
   for (const [path, status] of files) {
     const x = await runPolicy([bump, { path, status }]);
     highRisk(x);
-    assert.match(x.summary, new RegExp(path.replace(/[.]/g, '\\.')), `${path} ${status}`);
+    assert.ok(x.summary.includes(path), `${path} ${status}`);
   }
   lowRisk(await runPolicy([bump, { path: 'vendor/old.tgz', status: 'removed' }]));
 });
@@ -750,7 +750,7 @@ test('pr-policy: under the default rules a nested manifest that is not dependenc
       unchanged: { 'package.json': pkg({ workspaces: ['tools', 'test/fixtures/app'] }) },
     });
     highRisk(x);
-    assert.match(x.summary, new RegExp(`high-risk paths: ${path.replace(/[./]/g, '\\$&')}`));
+    assert.ok(x.summary.includes(`high-risk paths: ${path}`), x.summary);
   }
   for (const status of ['added', 'removed']) {
     const x = await runPolicy([{ path: 'tools/package.json', status, base: pkg(), head: pkg() }]);
