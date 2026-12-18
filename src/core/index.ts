@@ -142,7 +142,9 @@ export async function sync(dir: string, opts: SyncOptions = {}): Promise<SyncRes
   }
 
   if (!opts.dryRun) {
-    const lock: Lock = { kit: await kitInfo(kitDir), config: opts.config ?? 'default', files, inputs: await inputsHash(root) };
+    // With a conflict left in place the output is not current, so the old fingerprint stays and the hook keeps failing.
+    const inputs = result.conflicts.length && old ? old.inputs : await inputsHash(root);
+    const lock: Lock = { kit: await kitInfo(kitDir), config: opts.config ?? 'default', files, ...(inputs ? { inputs } : {}) };
     const text = stableJson(lock);
     if ((await readOptional(join(root, LOCK_PATH))) !== text) await writeManaged(join(root, LOCK_PATH), text, 0o644);
   }
@@ -171,6 +173,9 @@ export async function verify(dir: string, opts: Pick<SyncOptions, 'kitDir'> = {}
   for (const rel of Object.keys(lock?.files ?? {})) {
     if (!rendered.has(rel) && (await exists(join(root, rel)))) drift.push({ path: rel, kind: 'orphaned' });
   }
+  // An input changed without a sync, even one that renders the same output: the pre-commit hook would then
+  // block every later commit, so CI's verify refuses it first.
+  if (lock?.inputs !== undefined && lock.inputs !== (await inputsHash(root))) drift.push({ path: LOCK_PATH, kind: 'stale' });
   return drift.sort((a, b) => a.path.localeCompare(b.path));
 }
 

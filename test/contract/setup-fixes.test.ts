@@ -25,6 +25,10 @@ test('CI installs npm packages from the lockfile, scripts ignored, after the off
   const full = await read(dir, '.github/workflows/agentkit-full.yml');
   const shard = ciJob(full, 'contract-shard');
   assert.ok(shard.includes(install) && shard.indexOf(install) < shard.indexOf('verbs/contract\n'), 'installed before verbs/contract');
+  assert.ok(
+    shard.indexOf('deps.ts check') >= 0 && shard.indexOf('deps.ts check') < shard.indexOf(install),
+    'this job checks the lockfile itself',
+  );
 });
 
 test('the prose step pins vale to a version', async () => {
@@ -46,6 +50,12 @@ test('new projects count Swift files for code shape', async () => {
   const r = spawnSync(process.execPath, [join(dir, '.agentkit/bin/shape.ts'), 'check'], { cwd: dir, encoding: 'utf8' });
   assert.equal(r.status, 1, r.stdout);
   assert.match(r.stderr, /Sources\/Big\.swift/);
+  // SwiftPM test targets live in Tests/ and get the test limit.
+  await writeFile(join(dir, 'Sources/Big.swift'), 'let x = 1\n');
+  await mkdir(join(dir, 'Tests/AppTests'), { recursive: true });
+  await writeFile(join(dir, 'Tests/AppTests/BigTests.swift'), 'let x = 1\n'.repeat(600));
+  const tests = spawnSync(process.execPath, [join(dir, '.agentkit/bin/shape.ts'), 'check'], { cwd: dir, encoding: 'utf8' });
+  assert.equal(tests.status, 0, tests.stderr);
 });
 
 // A project with its first commit. PATH has Node alone: the hook must not need an agentkit install.
@@ -99,4 +109,26 @@ test('pre-commit ignores other edits, and a lock without a fingerprint passes un
   await core.sync(dir);
   await writeFile(join(dir, '.agentkit/project.md'), '## Project\n\nChanged again.\n');
   assert.equal(preCommit(dir, env).status, 1);
+});
+
+test('verify reports an unsynced input even when the rendered output is unchanged', async () => {
+  const { dir } = await committedProject();
+  assert.deepEqual(await core.verify(dir), []);
+  const pr = JSON.parse(await read(dir, '.agentkit/pr.json')) as { risk: { maxLowLines: number } };
+  pr.risk.maxLowLines = 300;
+  await writeFile(join(dir, '.agentkit/pr.json'), `${JSON.stringify(pr, null, 2)}\n`);
+  assert.deepEqual(await core.verify(dir), [{ path: '.agentkit/lock.json', kind: 'stale' }]);
+  await core.sync(dir);
+  assert.deepEqual(await core.verify(dir), []);
+});
+
+test('a sync that leaves a conflict does not record the new fingerprint', async () => {
+  const { dir, env } = await committedProject();
+  await writeFile(join(dir, 'AGENTS.md'), `${await read(dir, 'AGENTS.md')}local edit\n`);
+  await writeFile(join(dir, '.agentkit/project.md'), '## Project\n\nNew text.\n');
+  const r = await core.sync(dir);
+  assert.deepEqual(r.conflicts, [{ path: 'AGENTS.md', kind: 'modified' }]);
+  assert.equal(preCommit(dir, env).status, 1, 'the output is still stale');
+  await core.sync(dir, { force: true });
+  assert.equal(preCommit(dir, env).status, 0);
 });

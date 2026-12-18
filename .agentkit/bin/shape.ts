@@ -42,7 +42,7 @@ const defaults = (): ShapeConfig => ({
     '**/*.go',
     '**/*.swift',
   ],
-  tests: ['**/test/**', '**/tests/**', '**/*.test.*', '**/*.spec.*', '**/*_test.*'],
+  tests: ['**/test/**', '**/tests/**', '**/Tests/**', '**/*.test.*', '**/*.spec.*', '**/*_test.*', '**/*Tests.swift'],
   exclude: [],
   baseline: {},
 });
