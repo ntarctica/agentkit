@@ -22,6 +22,7 @@
     ".agentkit/bin/rules.ts": "aa7f5e66add803b00fcc9f9bb9797724a8f409d0d8c07bc0ebe7ddb1f785b0ce",
     ".agentkit/bin/shape.ts": "c6417d9d0f0a8b3066c0f9cec86a1363be67242f4408bdb3d17dce53e3a6e829",
     ".agentkit/bin/shell.ts": "134da8735008c1aef3399be28666974640f20273378c6246eb8718055581f28a",
+    ".agentkit/bin/synced.ts": "44bf237b7b17e14857a5b748f353a1d2b28304a8790814bd36339242e45e41fb",
     ".agentkit/bin/toml.ts": "6b69161afbc7d5fa49e6b7c567469371f2bbf865b46ad1420bb58d4ce0a01603",
     ".agentkit/bin/verify.ts": "4078ee89584d0ffbdcadb64f92061650ea007f6688c572e0a851738f6b61d6ea",
     ".agentkit/hooks/post-edit.sh": "09f852b3faee22edacc37d3cc18822de7190df33939867b874799599d1bd1960",
@@ -54,7 +55,7 @@
     ".claude/skills/review/SKILL.md": "8aeafffbd1f587c445427a763c32a1d0f3d01fa382fa9cea75ae3b6dc69f47fc",
     ".claude/skills/ship/SKILL.md": "1c5ed0a69ebe11cfc1654edc0f57a5e8f6183a4cb6f839e052e04117bc4669d9",
     ".githooks/commit-msg": "08f66ff3c8cdf6300c7883270c7e97589b75a5259846de467c672173eaf6bd86",
-    ".githooks/pre-commit": "20e219a9474564d8ea52fd8833baef0072f6999960db0f6563f7daab66499bbc",
+    ".githooks/pre-commit": "c1318130781cf3d77342ea218ef029555cd82e1375fea1c071e8e35f4f30a34a",
     ".githooks/pre-push": "0f746f1f34d522f690b4e673f632cf676f47c53349302962b75ede9236af0c7b",
     ".github/CODEOWNERS": "cfbff19401bad9a4cb503ab57d4b08cb79dcf9fa0a305da4a97f9ceaf49bb4a2",
     ".github/ISSUE_TEMPLATE/brief.md": "8e1ca5a41aff64d35096a6aafed28b9cd1a46bc3595e3587daa5702389e006eb",
@@ -66,6 +67,7 @@
     "AGENTS.md": "45b8fff4c8213c5bf1839513b1e46aef831d0105b1f1c6383ab2aaf7b176c705",
     "CLAUDE.md": "5e9ea065653254e4cf740a859a7b0c4ecb0d3cf3a25b58a400e420c663ebe78d"
   },
+  "inputs": "71eb717e713915165254afb835c0b0c7dccbd4d331e8c66bbec8db773b8b6248",
   "kit": {
     "sha": "90b28adc7fb6eda30cfcb4a32395a7ac4cd56990",
     "version": "0.1.0"

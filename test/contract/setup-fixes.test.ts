@@ -2,12 +2,11 @@
 // takes absolute paths, pre-commit catches stale managed files, Swift counts for code shape, vale is pinned.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import * as core from '../../src/core/index.ts';
-import { PKG_ROOT } from '../../src/paths.ts';
 import { ciJob, read, tmpProject } from '../core/helpers.ts';
 
 const git = (dir: string, ...args: string[]) =>
@@ -49,17 +48,14 @@ test('new projects count Swift files for code shape', async () => {
   assert.match(r.stderr, /Sources\/Big\.swift/);
 });
 
-// A project with a commit, and an `agentkit` command on PATH that runs this checkout.
+// A project with its first commit. PATH has Node alone: the hook must not need an agentkit install.
 async function committedProject(): Promise<{ dir: string; env: NodeJS.ProcessEnv }> {
   const dir = await tmpProject();
   git(dir, 'init', '-q', '-b', 'main');
   await core.init(dir);
   git(dir, 'add', '-A');
   git(dir, 'commit', '-qm', 'chore: init', '--no-verify');
-  const bin = await mkdtemp(join(tmpdir(), 'agentkit-bin-'));
-  await writeFile(join(bin, 'agentkit'), `#!/bin/sh\nexec "${process.execPath}" "${join(PKG_ROOT, 'src/cli.ts')}" "$@"\n`);
-  await chmod(join(bin, 'agentkit'), 0o755);
-  // Node alone, by symlink: its own directory may hold an installed agentkit.
+  const bin = await mkdtemp(join(tmpdir(), 'agentkit-node-'));
   await symlink(process.execPath, join(bin, 'node'));
   return { dir, env: { PATH: `${bin}:/usr/bin:/bin`, HOME: process.env.HOME } };
 }
@@ -67,35 +63,40 @@ async function committedProject(): Promise<{ dir: string; env: NodeJS.ProcessEnv
 const preCommit = (dir: string, env: NodeJS.ProcessEnv) =>
   spawnSync(join(dir, '.githooks/pre-commit'), [], { cwd: dir, encoding: 'utf8', env });
 
-test('pre-commit blocks a project.md change that was not synced, and passes once it is', async () => {
+test('pre-commit blocks a change to project.md, an overlay, config.json or pr.json that was not synced', async () => {
   const { dir, env } = await committedProject();
-  await writeFile(join(dir, '.agentkit/project.md'), '## Project\n\nA booking service.\n');
-  git(dir, 'add', '-A');
-  const stale = preCommit(dir, env);
-  assert.equal(stale.status, 1, stale.stderr);
-  assert.match(stale.stderr, /stale\s+AGENTS\.md/);
-  assert.match(stale.stderr, /agentkit sync/);
-
-  await core.sync(dir);
-  git(dir, 'add', '-A');
-  const synced = preCommit(dir, env);
-  assert.equal(synced.status, 0, synced.stderr);
+  assert.equal(preCommit(dir, env).status, 0, 'a freshly synced project passes');
+  const edits: Array<[string, string]> = [
+    ['.agentkit/project.md', '## Project\n\nA booking service.\n'],
+    ['.agentkit/overlays/claude.md', '- Extra rule.\n'],
+    ['.agentkit/config.json', '{ "tools": ["claude"] }\n'],
+    ['.agentkit/pr.json', '{ "owners": ["@octo"] }\n'],
+  ];
+  for (const [rel, content] of edits) {
+    await mkdir(join(dir, '.agentkit/overlays'), { recursive: true });
+    await writeFile(join(dir, rel), content);
+    const stale = preCommit(dir, env);
+    assert.equal(stale.status, 1, `${rel}: ${stale.stdout}`);
+    assert.match(stale.stderr, /changed since the last sync; run `agentkit sync`/, rel);
+    await core.sync(dir);
+    const synced = preCommit(dir, env);
+    assert.equal(synced.status, 0, `${rel}: ${synced.stderr}`);
+  }
 });
 
-test('pre-commit does not run verify for other changes, and only warns when agentkit is not installed', async () => {
+test('pre-commit ignores other edits, and a lock without a fingerprint passes until the next sync', async () => {
   const { dir, env } = await committedProject();
-  // Drift that this commit did not cause: an unstaged edit to a managed file.
-  await writeFile(join(dir, 'AGENTS.md'), 'edited\n');
   await writeFile(join(dir, 'notes.md'), 'notes\n');
-  git(dir, 'add', 'notes.md');
+  await writeFile(join(dir, '.agentkit/deps.json'), '{ "minReleaseAgeDays": 14, "exceptions": [] }\n');
   assert.equal(preCommit(dir, env).status, 0);
 
-  git(dir, 'checkout', '-q', 'AGENTS.md');
+  const lock = JSON.parse(await read(dir, '.agentkit/lock.json')) as Record<string, unknown>;
+  assert.match(String(lock.inputs), /^[0-9a-f]{64}$/);
+  delete lock.inputs;
+  await writeFile(join(dir, '.agentkit/lock.json'), `${JSON.stringify(lock, null, 2)}\n`);
   await writeFile(join(dir, '.agentkit/project.md'), '## Project\n\nChanged.\n');
-  git(dir, 'add', '-A');
-  const nodeOnly = await mkdtemp(join(tmpdir(), 'agentkit-node-'));
-  await symlink(process.execPath, join(nodeOnly, 'node'));
-  const without = preCommit(dir, { ...env, PATH: `${nodeOnly}:/usr/bin:/bin` });
-  assert.equal(without.status, 0, without.stderr);
-  assert.match(without.stderr, /agentkit is not on PATH/);
+  assert.equal(preCommit(dir, env).status, 0, 'older lock: nothing to compare');
+  await core.sync(dir);
+  await writeFile(join(dir, '.agentkit/project.md'), '## Project\n\nChanged again.\n');
+  assert.equal(preCommit(dir, env).status, 1);
 });

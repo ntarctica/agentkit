@@ -10,6 +10,7 @@ export interface Lock {
   kit: { version: string; sha: string };
   config: string; // harness variant name; 'default' unless an eval overrides it
   files: Record<string, string>; // managed path -> sha256 of rendered content
+  inputs?: string; // fingerprint of the project files the output was rendered from (kit/bin/synced.ts)
 }
 
 export type DriftKind = 'modified' | 'missing' | 'stale' | 'orphaned';

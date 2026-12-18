@@ -30,6 +30,16 @@ function sortKeys(v: unknown): unknown {
 // Sorted keys keep lock diffs minimal and make repeated syncs byte-identical.
 export const stableJson = (v: unknown): string => `${JSON.stringify(sortKeys(v), null, 2)}\n`;
 
+// Project-owned files that managed output is rendered from. kit/bin/synced.ts repeats this list and formula.
+export const INPUTS = ['.agentkit/project.md', '.agentkit/config.json', '.agentkit/pr.json', '.agentkit/overlays/claude.md'];
+
+export async function inputsHash(dir: string): Promise<string> {
+  const read = (rel: string) => readOptional(join(dir, rel)).catch(() => null);
+  const pairs: Array<[string, string | null]> = [];
+  for (const p of INPUTS) pairs.push([p, await read(p)]);
+  return sha256(JSON.stringify(pairs));
+}
+
 export async function readLock(dir: string): Promise<Lock | null> {
   const raw = await readOptional(join(dir, LOCK_PATH));
   if (raw === null) return null;
@@ -43,5 +53,6 @@ export async function readLock(dir: string): Promise<Lock | null> {
     kit: { version: lock.kit?.version ?? 'unknown', sha: lock.kit?.sha ?? 'unknown' },
     config: lock.config ?? 'default',
     files: lock.files ?? {},
+    ...(typeof lock.inputs === 'string' ? { inputs: lock.inputs } : {}),
   };
 }

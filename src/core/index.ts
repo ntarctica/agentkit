@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 import { KIT_DIR } from '../paths.ts';
 import type { DriftEntry, Lock, ProjectStatus, SyncOptions, SyncResult, Verb, VerbState } from '../types.ts';
 import { VERBS } from '../types.ts';
-import { LOCK_PATH, readLock, readOptional, sha256, stableJson } from './lock.ts';
+import { inputsHash, LOCK_PATH, readLock, readOptional, sha256, stableJson } from './lock.ts';
 import type { FileMode } from './render.ts';
 import { CONFIG_PATH, kitInfo, PROJECT_PATH, render, STUB_MARKER, substitute } from './render.ts';
 import { parseToml, type TomlTable } from './toml.ts';
@@ -142,7 +142,7 @@ export async function sync(dir: string, opts: SyncOptions = {}): Promise<SyncRes
   }
 
   if (!opts.dryRun) {
-    const lock: Lock = { kit: await kitInfo(kitDir), config: opts.config ?? 'default', files };
+    const lock: Lock = { kit: await kitInfo(kitDir), config: opts.config ?? 'default', files, inputs: await inputsHash(root) };
     const text = stableJson(lock);
     if ((await readOptional(join(root, LOCK_PATH))) !== text) await writeManaged(join(root, LOCK_PATH), text, 0o644);
   }
