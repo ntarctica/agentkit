@@ -424,6 +424,25 @@ test('pr create refuses a body missing template sections before touching GitHub'
   assert.equal(gh.writes().length, 0);
 });
 
+test('pr assets takes an absolute path outside the repository', async () => {
+  const gh = await fakeGitHub();
+  const config = await appCredentials();
+  const dir = await repoWithBranch({});
+  const outside = join(await mkdtemp(join(tmpdir(), 'agentkit-shot-')), 'shot.png');
+  await writeFile(outside, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  try {
+    const r = await cli(['pr', 'assets', outside, '--pr', '12'], {
+      cwd: dir,
+      env: { AGENTKIT_GITHUB_API: gh.api, AGENTKIT_CONFIG_DIR: config, AGENTKIT_GITHUB_REPO: OWNER_REPO },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    const puts = gh.requests.filter((q) => q.method === 'PUT').map((q) => q.path);
+    assert.deepEqual(puts, [`/repos/${OWNER_REPO}/contents/pr-12/shot.png`]);
+  } finally {
+    await gh.close();
+  }
+});
+
 test('pr assets uploads to the pr-assets branch and prints inline image links', async () => {
   const gh = await fakeGitHub();
   const config = await appCredentials();

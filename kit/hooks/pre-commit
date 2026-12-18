@@ -51,5 +51,15 @@ if [ -f .agentkit/bin/shape.ts ]; then
   fi
 fi
 
+# Managed files are rendered from these. A change without `agentkit sync` leaves stale output (AGENTS.md still
+# showing the old project section) that otherwise only CI's verify catches.
+if git diff --cached --name-only -- .agentkit/project.md .agentkit/overlays .agentkit/config.json .agentkit/pr.json | grep -q .; then
+  if command -v agentkit >/dev/null 2>&1; then
+    run agentkit verify || exit 1
+  else
+    echo "agentkit: agentkit is not on PATH; managed files not verified. Run \`agentkit sync\` before pushing." >&2
+  fi
+fi
+
 gate fmt --check || exit 1
 gate check || exit 1

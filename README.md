@@ -41,9 +41,9 @@ Agents, hooks, CI and evals call `verbs/{fmt,check,test,contract,audit,build,run
 | Before tool | Claude PreToolUse hooks | dependency guard: denies lockfile-changing installs without `--package-lock-only --ignore-scripts`, global installs, `npx` runs of packages neither installed nor locked, and manifest edits that add a non-registry source |
 | Edit | Claude PostToolUse hook | `verbs/fmt` |
 | Done | Claude Stop hook | `deps.ts check`, `verbs/check`; blocks completion on failure, gives up after 3 |
-| Commit | `.githooks/pre-commit` | `deps.ts check`, `verbs/fmt --check`, `verbs/check` |
+| Commit | `.githooks/pre-commit` | `deps.ts check`, `verbs/fmt --check`, `verbs/check`; `agentkit verify` when `.agentkit/project.md`, an overlay, `config.json` or `pr.json` is staged |
 | Push | `.githooks/pre-push` | `verbs/contract`, `verbs/audit` |
-| Merge | CI | `checks` job (`agentkit verify`, `deps.ts check`, `code shape`, `cargo metadata --locked`, `verbs/check`, Vale) and the required `gate` job (fails unless `checks` succeeded, then `deps.ts audit --changed` against `main`), when a PR opens, reopens or gets new commits (`agentkit.yml`). `pr-policy` on every PR event and review (`agentkit-policy.yml`). The full suite (`checks`, `verbs/contract` shards, `verbs/audit`) only on manual dispatch (`agentkit-full.yml`). |
+| Merge | CI | `checks` job (`agentkit verify`, `deps.ts check`, `code shape`, `cargo metadata --locked`, `npm ci --ignore-scripts` when `package-lock.json` exists, `verbs/check`, Vale) and the required `gate` job (fails unless `checks` succeeded, then `deps.ts audit --changed` against `main`), when a PR opens, reopens or gets new commits (`agentkit.yml`). `pr-policy` on every PR event and review (`agentkit-policy.yml`). The full suite (`checks`, `verbs/contract` shards, `verbs/audit`) only on manual dispatch (`agentkit-full.yml`). |
 
 Git hooks and CI apply to every agent. Claude hooks are an accelerator.
 

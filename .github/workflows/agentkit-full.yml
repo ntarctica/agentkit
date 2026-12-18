@@ -29,12 +29,19 @@ jobs:
           if [ -f bin/agentkit.js ] && grep -q '"name": "agentkit"' package.json 2>/dev/null; then
             node bin/agentkit.js verify
           else
-            mise x node@lts -- npx -y github:ntarctica/agentkit#8191a0afc36d8f674ec86f7160b545a3a9bbf192 verify
+            mise x node@lts -- npx -y github:ntarctica/agentkit#90b28adc7fb6eda30cfcb4a32395a7ac4cd56990 verify
           fi
       - name: dependency policy
         run: |
           if [ -f .agentkit/bin/deps.ts ]; then
             mise x node@lts -- node .agentkit/bin/deps.ts check
+          fi
+      # From the lockfile, which the dependency policy step has checked. Install scripts stay off, as in the add
+      # sequence; a project that needs one runs it in its verbs.
+      - name: npm dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --ignore-scripts --no-audit --no-fund
           fi
       - name: code shape
         run: |
@@ -63,7 +70,7 @@ jobs:
           for f in AGENTS.md .agentkit/project.md README.md; do
             [ -f "$f" ] && files="$files $f"
           done
-          mise x vale@latest -- vale $files
+          mise x vale@3.32.0 -- vale $files
 
   contract-shard:
     # verbs/contract in parallel shards, from "ci": {"contractShards": N} in .agentkit/config.json (default 1).
@@ -81,6 +88,13 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: hashFiles('Cargo.lock') != ''
         continue-on-error: true
+      # From the lockfile, which `checks` verifies in the same run. Install scripts stay off, as in the add
+      # sequence; a project that needs one runs it in its verbs.
+      - name: npm dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --ignore-scripts --no-audit --no-fund
+          fi
       - name: verbs/contract
         run: |
           if grep -q 'agentkit: unimplemented' verbs/contract; then

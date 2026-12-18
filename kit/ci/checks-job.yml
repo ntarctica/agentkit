@@ -23,6 +23,13 @@
           if [ -f .agentkit/bin/deps.ts ]; then
             mise x node@lts -- node .agentkit/bin/deps.ts check
           fi
+      # From the lockfile, which the dependency policy step has checked. Install scripts stay off, as in the add
+      # sequence; a project that needs one runs it in its verbs.
+      - name: npm dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --ignore-scripts --no-audit --no-fund
+          fi
       - name: code shape
         run: |
           if [ -f .agentkit/bin/shape.ts ]; then
@@ -50,4 +57,4 @@
           for f in AGENTS.md .agentkit/project.md README.md; do
             [ -f "$f" ] && files="$files $f"
           done
-          mise x vale@latest -- vale $files
+          mise x vale@3.32.0 -- vale $files
